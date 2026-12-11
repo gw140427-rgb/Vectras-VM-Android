@@ -97,7 +97,9 @@ public class MainActivity extends AppCompatActivity {
     public static CallbackInterface.HomeCallToVmsListener homeCallToVmsListener;
 
     public static void refeshVMListNow() {
-        homeCallToVmsListener.refeshVMList();
+        // Called from background work (VM created, deleted, stopped); the home screen may never
+        // have been opened, so the listener can still be null.
+        if (homeCallToVmsListener != null) homeCallToVmsListener.refeshVMList();
     }
 
     Handler handlerUpdateLog = new Handler(Looper.getMainLooper());
