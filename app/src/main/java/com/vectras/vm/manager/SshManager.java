@@ -82,8 +82,12 @@ public class SshManager {
      * The port to show for a VM: the running VM's command line wins, then the saved setting.
      */
     public static int getPortForUi(@NonNull Context context, @Nullable DataMainRoms config) {
-        int forwarded = getForwardedPort(VMManager.lastQemuCommand);
-        if (forwarded > 0) return forwarded;
+        // Only trust the last command line while this very VM is running; it is left over from a
+        // previous boot otherwise and would show a port that is not forwarded now.
+        if (config != null && !config.vmID.isEmpty() && VMManager.isVMRunning(config.vmID)) {
+            int forwarded = getForwardedPort(VMManager.lastQemuCommand);
+            if (forwarded > 0) return forwarded;
+        }
 
         if (config != null && config.sshPort > 0) return config.sshPort;
 
