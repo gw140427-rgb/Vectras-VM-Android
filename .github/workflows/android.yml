@@ -1,6 +1,8 @@
-name: Android CI
+name: Build NeoVM Debug APK
 
 on:
+  push:
+    branches: [ master ]
   workflow_dispatch:
 
 permissions:
@@ -8,9 +10,7 @@ permissions:
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
-    environment: BuildAPK
 
     steps:
     - uses: actions/checkout@v4
@@ -25,15 +25,12 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Create google-services.json
-      run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 --decode > app/google-services.json
+    - name: Build Debug APKs
+      run: ./gradlew assembleDebug
 
-    - name: Build Release APKs
-      run: ./gradlew assembleRelease
-
-    - name: Upload Release APKs as artifact
+    - name: Upload Debug APKs
       uses: actions/upload-artifact@v4
       with:
-        name: android-release-apk
-        path: app/build/outputs/apk/release/vectras-vm-github-*.apk
+        name: neovm-debug-apk
+        path: app/build/outputs/apk/debug/*.apk
         if-no-files-found: error
