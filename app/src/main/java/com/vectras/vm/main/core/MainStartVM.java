@@ -208,7 +208,11 @@ public class MainStartVM {
         }
 
         // Place it here to avoid freezing when the dialog box appears upon returning to the virtual machine.
-        if (dialog == null || !dialog.isShowing()) showDialog((Activity) context, vmID, vmName, thumbnailFile, null);
+        // The context is not always an Activity (a VM can be launched from a service or an application context),
+        // so never cast it blindly: a bad cast crashed the start of the VM.
+        if (context instanceof Activity activity &&
+                (dialog == null || !dialog.isShowing()))
+            showDialog(activity, vmID, vmName, thumbnailFile, null);
 
         File romDir = new File(Config.getCacheDir() + "/" + finalvmID);
         if (!romDir.exists()) {
@@ -252,7 +256,7 @@ public class MainStartVM {
         }
 
         if (MainSettingsManager.getVncExternal(context) &&
-                NetworkUtils.isPortOpen("localhost", Config.defaultVNCPort + Config.defaultVNCPort, 500)) {
+                NetworkUtils.isPortOpen("localhost", getExternalVncPort(context), 500)) {
             DialogUtils.twoDialog(context, context.getString(R.string.problem_has_been_detected),
                     context.getString(R.string.the_vnc_server_port_you_set_is_currently_in_use_by_other),
                     context.getString(R.string.go_to_settings),
@@ -358,7 +362,9 @@ public class MainStartVM {
                         new Thread(() -> {
                             if (!forceDisableMigrate && VMManager.isNeedLoadMigrate()) {
                                 if (activity != null) {
-                                    activity.runOnUiThread(() -> dialog.setStatus(R.string.resuming));
+                                    StartVmDialog currentDialog = dialog;
+                                    if (currentDialog != null)
+                                        activity.runOnUiThread(() -> currentDialog.setStatus(R.string.resuming));
                                 }
                                 String loadMigrateResponse = VMManager.loadMigrate();
                                 Log.d(TAG, "loadMigrateResponse: " + loadMigrateResponse);
@@ -379,9 +385,13 @@ public class MainStartVM {
                                     VMManager.deleteMigrate();
                                 } else {
                                     QmpSender.quickShutdown();
-                                    assert activity != null;
+                                    if (activity == null) {
+                                        dismissDialog();
+                                        if (callback != null) callback.onError(ERROR_RESUME, "");
+                                        return;
+                                    }
                                     activity.runOnUiThread(() -> {
-                                        activity.runOnUiThread(MainStartVM::dismissDialog);
+                                        dismissDialog();
 
                                         DialogUtils.threeDialog(
                                                 activity,
@@ -412,7 +422,9 @@ public class MainStartVM {
                                 }
                             } else {
                                 forceDisableMigrate = false;
-                                if ( activity != null) activity.runOnUiThread(() -> dialog.setStatus(R.string.booting_up));
+                                StartVmDialog currentDialog = dialog;
+                                if (activity != null && currentDialog != null)
+                                    activity.runOnUiThread(() -> currentDialog.setStatus(R.string.booting_up));
                             }
 
                             QmpSender.resume();
@@ -434,8 +446,7 @@ public class MainStartVM {
 //                    } else if (MainSettingsManager.getVmUi(activity).equals("SPICE")) {
 //                        //This feature is not available yet.
                             } else if (MainSettingsManager.getVmUi(context).equals("X11") && !DisplaySystem.isUseBuiltInX11()) {
-                                assert activity != null;
-                                activity.runOnUiThread(() -> {
+                                if (activity != null) activity.runOnUiThread(() -> {
                                     DisplaySystem.launch(context);
                                     VmAudioManager.stream(vmID);
                                 });
@@ -450,14 +461,21 @@ public class MainStartVM {
                                     MainStartVM.dismissDialog();
                                     if (callback != null) callback.onStarted(STARTED_VM, "");
                                 });
+                            } else {
+                                MainStartVM.dismissDialog();
+                                if (callback != null) callback.onStarted(STARTED_VM, "");
                             }
                         }).start();
                     } else {
-                        assert activity != null;
-                        activity.runOnUiThread(() -> {
+                        if (activity != null) {
+                            activity.runOnUiThread(() -> {
+                                MainStartVM.dismissDialog();
+                                if (callback != null) callback.onError(ERROR_VM, "");
+                            });
+                        } else {
                             MainStartVM.dismissDialog();
                             if (callback != null) callback.onError(ERROR_VM, "");
-                        });
+                        }
                     }
 
                     skipIDEwithARM64DialogInStartVM = false;
@@ -508,5 +526,19 @@ public class MainStartVM {
 
     public static void setDefault() {
         runCommandFormat = "%s";
+    }
+
+    /**
+     * The port of the external VNC server is the configured display number plus the first VNC port (5900),
+     * the same value the "VNC server" dialog shows.
+     */
+    private static int getExternalVncPort(Context context) {
+        String display = MainSettingsManager.getVncExternalDisplay(context);
+        try {
+            return 5900 + Integer.parseInt(display.trim());
+        } catch (Exception e) {
+            Log.e(TAG, "getExternalVncPort: invalid display \"" + display + "\"", e);
+            return 5901;
+        }
     }
 }

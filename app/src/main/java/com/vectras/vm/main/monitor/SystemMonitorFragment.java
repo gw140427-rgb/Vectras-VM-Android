@@ -91,10 +91,12 @@ public class SystemMonitorFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        super.onDestroyView();
+        stopMonitor();
         if (executorUpdate != null && !executorUpdate.isShutdown()) {
             executorUpdate.shutdownNow();
         }
+        executor.shutdownNow();
+        super.onDestroyView();
     }
 
     private void initialize() {
@@ -150,6 +152,9 @@ public class SystemMonitorFragment extends Fragment {
     };
 
     private void startMonitor() {
+        // onViewCreated and onResume both start the monitor; without removing the pending
+        // callback first, two update loops ran at the same time.
+        handler.removeCallbacks(monitorTask);
         isStopUpdateMonitor = false;
         handler.post(monitorTask);
     }
@@ -165,7 +170,9 @@ public class SystemMonitorFragment extends Fragment {
 
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         ActivityManager activityManager = (ActivityManager) requireActivity().getSystemService(ACTIVITY_SERVICE);
+        if (activityManager == null) return;
         activityManager.getMemoryInfo(mi);
+        if (mi.totalMem <= 0) return;
 
         double totalMemory = mi.totalMem * Math.pow(10, -9);
         double freeMemory = mi.availMem * Math.pow(10, -9);
@@ -279,7 +286,7 @@ public class SystemMonitorFragment extends Fragment {
     @SuppressLint("SetTextI18n")
     private void getVNCServerStatus(String resultCommand) {
         if (!isAdded()) return;
-        binding.tvVncport.setText(getString(R.string.port_qemu) + " " + (Integer.parseInt(MainSettingsManager.getVncExternalDisplay(requireActivity())) + 5900) + ".");
+        binding.tvVncport.setText(getString(R.string.port_qemu) + " " + getExternalVncPort() + ".");
 
         if (resultCommand.contains(Config.defaultVNCHost + ":" + Config.defaultVNCPort)) {
             binding.tvVncstatus.setText(getString(R.string.status_qemu) + " " + getString(R.string.running) + ".");
@@ -289,6 +296,16 @@ public class SystemMonitorFragment extends Fragment {
             binding.btStopvmvnc.setVisibility(View.GONE);
         }
     }
+    private int getExternalVncPort() {
+        String display = MainSettingsManager.getVncExternalDisplay(requireContext());
+        try {
+            return 5900 + Integer.parseInt(display.trim());
+        } catch (Exception e) {
+            Log.e(TAG, "getExternalVncPort: invalid display \"" + display + "\"", e);
+            return 5901;
+        }
+    }
+
     private void get3dfxStatus(String qemuVersion, String resultCommand) {
         if(qemuVersion.contains("3dfx")) {
             if (!isAdded()) return;

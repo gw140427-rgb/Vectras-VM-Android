@@ -41,7 +41,6 @@ import com.vectras.vm.creator.editor.FirmwareConfigsDialog;
 import com.vectras.vm.creator.editor.StorageConfigsDialog;
 import com.vectras.vm.creator.utils.VMCreatorSelector;
 import com.vectras.vm.file.FilePickerDialog;
-import com.vectras.vm.store.RomInfo;
 import com.vectras.vm.SplashActivity;
 import com.vectras.vm.VMManager;
 import com.vectras.vm.main.vms.DataMainRoms;
@@ -287,7 +286,20 @@ public class VMCreatorActivity extends AppCompatActivity {
             binding.collapsingToolbarLayout.setTitle(getString(R.string.edit));
             created = true;
 
-            loadConfig(VMManager.getVMConfig(getIntent().getIntExtra("POS", 0)));
+            DataMainRoms editingConfig = VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
+            if (editingConfig == null) {
+                DialogUtils.oneDialog(this,
+                        getString(R.string.oops),
+                        getString(R.string.an_error_occurred_and_vm_was_not_modified),
+                        getString(R.string.ok),
+                        true,
+                        R.drawable.error_96px,
+                        true,
+                        this::finish,
+                        this::finish);
+                return;
+            }
+            loadConfig(editingConfig);
 
 //            vmID = getIntent().getStringExtra("VMID");
 //
@@ -302,9 +314,10 @@ public class VMCreatorActivity extends AppCompatActivity {
             utils = new CreatorUtils(this, vmID);
 
             if (getIntent().hasExtra("addromnow")) {
-                if (Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
-                    setDefault();
-                } else {
+                // Always start from a clean configuration: "current" is static and otherwise still
+                // holds the values of the VM that was created or edited before.
+                setDefault();
+                if (!Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
                     current.itemExtra = VmFileManager.textMarkToPath(this, vmID, Objects.requireNonNull(getIntent().getStringExtra("romextra")));
                 }
 
@@ -646,7 +659,6 @@ public class VMCreatorActivity extends AppCompatActivity {
         created = true;
 
         if (getIntent().hasExtra("addromnow")) {
-            RomInfo.isFinishNow = true;
             MainActivity.isOpenHome = true;
         }
 
