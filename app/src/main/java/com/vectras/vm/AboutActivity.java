@@ -50,7 +50,6 @@ public class AboutActivity extends AppCompatActivity implements View.OnClickList
     String appInfo;
 
     public String TAG = "AboutActivity";
-//    private InterstitialAd mInterstitialAd;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -86,7 +85,7 @@ public class AboutActivity extends AppCompatActivity implements View.OnClickList
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("message/rfc822");
             i.putExtra(Intent.EXTRA_EMAIL  , new String[]{"noureldeenelsayed1212@gmail.com"});
-            i.putExtra(Intent.EXTRA_SUBJECT, "Vectras User: " + Build.BRAND);
+            i.putExtra(Intent.EXTRA_SUBJECT, "NeoVM User: " + Build.BRAND);
             i.putExtra(Intent.EXTRA_TEXT   , "Device Model: \n" + Build.MODEL + "\n");
             try {
                 startActivity(Intent.createChooser(i, "Send mail..."));

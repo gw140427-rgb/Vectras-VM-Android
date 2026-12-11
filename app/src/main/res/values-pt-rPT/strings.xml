@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Vectras VM Github</string>
+    <string name="app_name">NeoVM</string>
     <string name="startvm">VM INICIADA!</string>
     <string name="stopvm">VM PARADA!</string>
     <string name="noproccesses">NENHUM PROCESSO!</string>
     <string name="unknownstate">ESTADO DESCONHECIDO!</string>
-    <string name="desktopInstructions">Para utilizar o rato externo:\n\tDesative a aceleração do rato no sistema convidado.\n\t\tPara o DSL utilize o comando: xset m 1\n"\t\tPara outros sistemas desative \"Enhance pointer Precision\" ou escolha o rato \"usb-tablet\" nas opções principais do Vectras.\n\tLigue ou emparelhe o seu rato USB/Bluetooth e prima OK\n\tMova o ponteiro do rato para todos os lados do ambiente de trabalho para calibrar.\n"</string>
+    <string name="desktopInstructions">Para utilizar o rato externo:\n\tDesative a aceleração do rato no sistema convidado.\n\t\tPara o DSL utilize o comando: xset m 1\n"\t\tPara outros sistemas desative \"Enhance pointer Precision\" ou escolha o rato \"usb-tablet\" nas opções principais do NeoVM.\n\tLigue ou emparelhe o seu rato USB/Bluetooth e prima OK\n\tMova o ponteiro do rato para todos os lados do ambiente de trabalho para calibrar.\n"</string>
     <string name="navigation_drawer_open">Menu aberto</string>
     <string name="navigation_drawer_close">Menu fechado</string>
     <string name="address_caption">Endereço</string>
@@ -18,7 +18,7 @@
     <string name="keyboard">Teclado</string>
     <string name="name">nome</string>
     <string name="size">tamanho:</string>
-    <string name="vectras_website">Site do Vectras</string>
+    <string name="vectras_website">Site do NeoVM</string>
     <string name="about">Acerca</string>
     <string name="settings">Definições</string>
     <string name="username">UTILIZADOR</string>
@@ -137,7 +137,7 @@
     <string name="killqemu">Encerrar QEMU</string>
     <string name="installing">A instalar…</string>
     <string name="setup_sound">Configurar som para o Termux</string>
-    <string name="setup_sound_guide_content">Isto permite que as máquinas virtuais em execução no Vectras VM reproduzam áudio através do Termux. Se ainda não configurou o Termux, selecione Iniciar configuração; o comando será copiado automaticamente para a área de transferência. Tem de colar esse comando e executá-lo no Termux para concluir a configuração. Nas próximas vezes, certifique-se de que o Termux está em execução para reproduzir o som.</string>
+    <string name="setup_sound_guide_content">Isto permite que as máquinas virtuais em execução no NeoVM reproduzam áudio através do Termux. Se ainda não configurou o Termux, selecione Iniciar configuração; o comando será copiado automaticamente para a área de transferência. Tem de colar esse comando e executá-lo no Termux para concluir a configuração. Nas próximas vezes, certifique-se de que o Termux está em execução para reproduzir o som.</string>
     <string name="copied">Copiado.</string>
     <string name="start_setup">Iniciar configuração</string>
     <string name="termux_is_not_installed">O Termux não está instalado</string>
@@ -157,7 +157,6 @@
     <string name="delete_all_vm">Eliminar todas as VMs</string>
     <string name="create">Criar</string>
     <string name="nothing_here">Nada aqui</string>
-    <string name="nothing_here_home">Toque no botão Criar na parte inferior para começar a criar uma nova máquina virtual. Ou…</string>
     <string name="allow_access_to_storage">Permitir acesso ao armazenamento</string>
     <string name="you_need_to_allow_access_to_the_storage_to_continue">Tem de permitir o acesso ao armazenamento para continuar.</string>
     <string name="allow">Permitir</string>
@@ -191,7 +190,7 @@
     <string name="file_format_is_not_supported_floppy_drive">Algumas coisas podem não funcionar porque o formato do ficheiro não é suportado. Os formatos habitualmente suportados incluem img, flp e ima. Deseja continuar?</string>
     <string name="error_PROOT_IS_MISSING_0">O sistema não está a funcionar; faltam ficheiros necessários. Este problema pode ser causado por uma configuração incorreta. Deseja tentar a configuração novamente? Código do erro: PROOT_IS_MISSING_0.</string>
     <string name="error_DRIVE_INDEX_0_EXISTS">Ocorreu um erro e a máquina virtual não pode iniciar. Há dois ou mais discos que não podem ser ligados no mesmo slot. Verifique as definições da máquina virtual e certifique-se de que nenhum disco está ligado no mesmo slot. Código do erro: DRIVE_INDEX_0_EXISTS.</string>
-    <string name="error_X11_NOT_AVAILABLE">Ocorreu um erro e a máquina virtual não está em execução. O ecrã X11 está temporariamente indisponível; saia do Vectras VM e volte para tentar novamente. Pode tentar mudar para o VNC, que é mais estável. Código do erro: X11_NOT_AVAILABLE.</string>
+    <string name="error_X11_NOT_AVAILABLE">Ocorreu um erro e a máquina virtual não está em execução. O ecrã X11 está temporariamente indisponível; saia do NeoVM e volte para tentar novamente. Pode tentar mudar para o VNC, que é mais estável. Código do erro: X11_NOT_AVAILABLE.</string>
     <string name="switched_to_VNC">Mudou para o VNC. Agora pode tentar executar a máquina virtual novamente.</string>
     <string name="restore">Restaurar</string>
     <string name="restore_content">As máquinas virtuais eliminadas serão restauradas se tiver optado anteriormente por manter todos os ficheiros.</string>
@@ -229,13 +228,13 @@
     <string name="mirrors">Espelhos</string>
     <string name="letstart">Vamos começar</string>
     <string name="welcome">Bem-vindo!</string>
-    <string name="welcome_to_vectras_vm_lets_get_started">Bem-vindo ao Vectras VM. Vamos começar!</string>
+    <string name="welcome_to_vectras_vm_lets_get_started">Bem-vindo ao NeoVM. Vamos começar!</string>
     <string name="processing_this_may_take_a_few_minutes">A processar...\nIsto pode demorar alguns minutos.</string>
     <string name="update">Atualizar</string>
     <string name="ok">OK</string>
     <string name="you_are_using_beta_version">Está a utilizar a versão Beta</string>
     <string name="switch_to_check_for_updates_on_the_Beta_channel_now">Mude para procurar atualizações no canal Beta agora.</string>
-    <string name="you_need_to_complete_vectras_vm_setup_before_importing_this_file">Tem de concluir a configuração do Vectras VM antes de importar este ficheiro.</string>
+    <string name="you_need_to_complete_vectras_vm_setup_before_importing_this_file">Tem de concluir a configuração do NeoVM antes de importar este ficheiro.</string>
     <string name="unable_to_create_the_directory_to_create_the_vm">Não foi possível criar o diretório para criar a máquina virtual; isto pode ocorrer porque não concedeu permissão, não há espaço livre suficiente no armazenamento interno ou por outro motivo.</string>
     <string name="with">Com</string>
     <string name="not_the_command_to_run_qemu">Este não é o comando para executar o Qemu.</string>
@@ -245,13 +244,13 @@
     <string name="command_are_not_allowed_to_contain_vertical_bars">Os comandos não podem conter \"|\".</string>
     <string name="reason">Motivo</string>
     <string name="size_too_large_try_qcow2_format">Tamanho demasiado grande; tente o formato qcow2.</string>
-    <string name="disclaimer_when_using_rom">Ao utilizar quaisquer ficheiros desta ROM ou quaisquer ficheiros que contenham qualquer coisa de qualquer forma, concorda que nós (programadores ou colaboradores do Vectras VM) e o criador ou criadores desta ROM ou destes ficheiros não seremos responsáveis por quaisquer problemas não intencionais que lhe aconteçam a si e às suas coisas. Mas se for confirmado que o criador ou criadores desta ROM ou destes ficheiros pretendiam intencionalmente causar dano a si ou a qualquer outra pessoa, o criador ou criadores desta ROM ou destes ficheiros serão responsáveis. E isto também significa que concordou com os Termos e Políticas do proprietário, fornecedor ou proprietários, fornecedores do sistema operativo ou sistemas operativos contidos nesta ROM.</string>
+    <string name="disclaimer_when_using_rom">Ao utilizar quaisquer ficheiros desta ROM ou quaisquer ficheiros que contenham qualquer coisa de qualquer forma, concorda que nós (programadores ou colaboradores do NeoVM) e o criador ou criadores desta ROM ou destes ficheiros não seremos responsáveis por quaisquer problemas não intencionais que lhe aconteçam a si e às suas coisas. Mas se for confirmado que o criador ou criadores desta ROM ou destes ficheiros pretendiam intencionalmente causar dano a si ou a qualquer outra pessoa, o criador ou criadores desta ROM ou destes ficheiros serão responsáveis. E isto também significa que concordou com os Termos e Políticas do proprietário, fornecedor ou proprietários, fornecedores do sistema operativo ou sistemas operativos contidos nesta ROM.</string>
     <string name="i_agree">Concordo</string>
     <string name="dont_miss_out">Não perca!</string>
     <string name="disclaimer_here">Ao importar qualquer ROM ou utilizar ficheiros que contenham qualquer coisa, aceita tudo isto. Clique aqui para ler tudo.</string>
     <string name="join_now_on_telegram_if_you_want">Entre agora no Telegram, se quiser.</string>
     <string name="donate">Doar</string>
-    <string name="donatecontent">Se gosta mesmo do Vectras VM, pode fazer-nos um donativo no Patreon. Muito obrigado!</string>
+    <string name="donatecontent">Se gosta mesmo do NeoVM, pode fazer-nos um donativo no Patreon. Muito obrigado!</string>
     <string name="you_are_ready_to_go">Tudo pronto!</string>
     <string name="shared_folder_is_not_used_because_i386_does_not_support_it">A pasta partilhada não é utilizada porque o i386 não a suporta.</string>
     <string name="use_uefi">Utilizar UEFI</string>
@@ -283,7 +282,7 @@
     <string name="note_for_selecting_import">Pode importar agora selecionando o ficheiro no formato cvbi.</string>
     <string name="note_for_selecting_qemu">Saiba mais sobre este emulador de código aberto.</string>
     <string name="create_command">Param Notebook</string>
-    <string name="note_for_selecting_create_command">Crie novas máquinas virtuais para o Vectras VM com personalização mais fácil.</string>
+    <string name="note_for_selecting_create_command">Crie novas máquinas virtuais para o NeoVM com personalização mais fácil.</string>
     <string name="import_or_choose_an_architecture_to_start_creating">Importe ou escolha uma arquitetura para começar a criar.</string>
     <string name="set_arch_universal_note">Pode arrastar e largar o ficheiro cvbi no cartão Importar para importar.</string>
     <string name="copy">Copiar</string>
@@ -384,7 +383,7 @@
     <string name="error_ANOTHER_PROCESS_USING_IMAGE">Ocorreu um erro e a máquina virtual não pôde ser iniciada. Outro processo está a utilizar um ficheiro de que esta máquina virtual também necessita. Encontre e encerre esse processo.</string>
     <string name="could_not_create_dir_to_save_cvbi_content">Algo correu mal. Não foi possível criar o diretório para guardar o ficheiro cvbi.</string>
     <string name="quick_start">Início rápido</string>
-    <string name="quick_start_description">Para iniciar mais rapidamente da próxima vez que abrir o Vectras VM, caso não o remova da multitarefa.</string>
+    <string name="quick_start_description">Para iniciar mais rapidamente da próxima vez que abrir o NeoVM, caso não o remova da multitarefa.</string>
     <string name="cpu_not_support_64_xfce">O sistema Android ou a CPU do seu dispositivo não suporta 64 bits, o que significa que não pode utilizar esta funcionalidade.</string>
     <string name="the_file_could_not_be_processed_content">O ficheiro não pôde ser processado, possivelmente devido a um caminho inválido ou a um ficheiro corrompido. Tente novamente mais tarde.</string>
     <string name="focus_or_defocus_the_qemu_window">Focar ou desfocar a janela do QEMU</string>
@@ -441,7 +440,7 @@
     <string name="something_went_wrong">Algo correu mal</string>
     <string name="the_setup_could_not_be_completed_and_below_is_the_log">A configuração não pôde ser concluída e abaixo está o log.</string>
     <string name="this_option_is_temporarily_unavailable_because_the_server_cannot_be_connected">Esta opção está temporariamente indisponível porque não é possível ligar ao servidor.</string>
-    <string name="vectras_vm_cannot_run_on_this_device">O Vectras VM não pode executar neste dispositivo.</string>
+    <string name="vectras_vm_cannot_run_on_this_device">O NeoVM não pode executar neste dispositivo.</string>
     <string name="not_enough_storage_space">Espaço de armazenamento insuficiente.</string>
     <string name="there_are_no_logs">Não há logs.</string>
     <string name="the_required_package_is_not_installed_content">O pacote necessário não está instalado; tem de o instalar antes de utilizar esta funcionalidade.</string>
@@ -452,7 +451,7 @@
     <string name="check_before_extract">Verificar antes de extrair</string>
     <string name="check_before_extract_note">Deteta erros rapidamente para evitar perder tempo a descompactar e erros que ocorrem após a descompactação.</string>
     <string name="checking">A verificar…</string>
-    <string name="x11_display_cannot_be_used_at_this_time_content">O ecrã X11 não pode ser utilizado neste momento; tente fechar e reabrir o Vectras VM.</string>
+    <string name="x11_display_cannot_be_used_at_this_time_content">O ecrã X11 não pode ser utilizado neste momento; tente fechar e reabrir o NeoVM.</string>
     <string name="run_qemu_with_xterm">Executar o Qemu com o Xterm</string>
     <string name="run_qemu_with_xterm_note">Para executar comandos mais facilmente com o monitor do Qemu, sem ter de alternar.</string>
     <string name="quick_edit">Edição rápida</string>
@@ -512,7 +511,7 @@
     <string name="pause_vm_note">O estado da máquina virtual será guardado e ela será encerrada para poupar recursos. Permanecerá nesse estado no próximo arranque. Não altere, mova nem elimine os ficheiros utilizados com esta máquina virtual.</string>
     <string name="pausing_vm_note">A VM está a pausar…\nNão saia daqui.</string>
     <string name="resuming">A retomar…</string>
-    <string name="vm_resume_error_note">Ocorreu um problema ao retomar o carregamento do estado da máquina virtual pausada anteriormente. Se modificou esta máquina virtual ou as definições do Qemu na configuração do Vectras VM antes de arrancar, verifique se as alterou para as mesmas definições da última vez em que esta máquina virtual foi ligada. Deseja manter ou remover o estado guardado?</string>
+    <string name="vm_resume_error_note">Ocorreu um problema ao retomar o carregamento do estado da máquina virtual pausada anteriormente. Se modificou esta máquina virtual ou as definições do Qemu na configuração do NeoVM antes de arrancar, verifique se as alterou para as mesmas definições da última vez em que esta máquina virtual foi ligada. Deseja manter ou remover o estado guardado?</string>
     <string name="keep_and_continue">Manter e continuar</string>
     <string name="remove_and_continue">Remover e continuar</string>
     <string name="vm_state_save_failed_note">Ocorreu um erro e o estado da máquina virtual não pôde ser guardado. Tente novamente mais tarde.</string>
