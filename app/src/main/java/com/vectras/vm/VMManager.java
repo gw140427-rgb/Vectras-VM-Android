@@ -61,9 +61,20 @@ public class VMManager {
     public static String lastQemuCommand = "";
 
     public static DataMainRoms getVMConfig(int position) {
-        JsonArray arr = JsonParser.parseString(FileUtils.readAFile(AppConfig.romsdatajson)).getAsJsonArray();
-        if (arr.isEmpty()) return new DataMainRoms();
-        return new Gson().fromJson(arr.get(position), DataMainRoms.class);
+        // Returns null when there is no readable configuration at that position, so callers can
+        // stop instead of editing an unrelated (or stale) VM.
+        try {
+            JsonArray arr = JsonParser.parseString(FileUtils.readAFile(AppConfig.romsdatajson)).getAsJsonArray();
+            if (arr.isEmpty()) return null;
+            if (position < 0 || position >= arr.size()) {
+                Log.e(TAG, "getVMConfig: position " + position + " is out of range (" + arr.size() + " VMs).");
+                return null;
+            }
+            return new Gson().fromJson(arr.get(position), DataMainRoms.class);
+        } catch (Exception e) {
+            Log.e(TAG, "getVMConfig: ", e);
+            return null;
+        }
     }
 
     public static boolean isVMExist(String vmId) {
@@ -204,7 +215,8 @@ public class VMManager {
         if (position == -1) {
             for (int i = 0; i < vmList.size(); i++) {
                 DataMainRoms item = vmList.get(i);
-                if ((!vmId.isEmpty() && item.vmID.equals(vmId)) || item.vmID.equals(vmConfig.vmID)) {
+                if (item == null) continue;
+                if ((!vmId.isEmpty() && vmId.equals(item.vmID)) || (item.vmID != null && item.vmID.equals(vmConfig.vmID))) {
                     finalPosition = i;
                     break;
                 }
@@ -919,6 +931,9 @@ public class VMManager {
     }
 
     public static void killallqemuprocesses(Context context) {
+        if (context == null) context = VectrasApp.getApp();
+        if (context == null) return;
+
         new Terminal2(context).executeOnThisThread("pkill -15 -f qemu-system-; sleep 1; pkill -9 -f qemu-system-");
     }
 

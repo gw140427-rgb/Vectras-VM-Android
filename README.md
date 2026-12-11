@@ -1,14 +1,21 @@
 <div align="center">
-  <img src="resources/vectrasvm.png" alt="Vectras VM Community logo" width="128" />
+  <img src="resources/neovm-icon.png" alt="NeoVM logo" width="128" />
 <p align="center">
   <a href="https://trendshift.io/repositories/12183" target="_blank"><img src="https://trendshift.io/api/badge/repositories/12183" alt="xoureldeen%2FVectras-VM-Android | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 </p>
   <a href="https://trendshift.io/repositories/12183?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-12183" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/12183/daily?language=Java" alt="xoureldeen%2FVectras-VM-Android | Trendshift" width="250" height="55"/></a>
 </div>
 
-# 🪴 Vectras VM Github
+# 🌱 NeoVM
 
-### 🌱 Community Version for Android
+### A lightweight personal fork of Vectras VM for Android
+
+NeoVM is a de-bloated personal build of [Vectras VM](https://github.com/xoureldeen/Vectras-VM-Android):
+the ROM store, the software store and the promotional links are gone, the app is rebranded, and
+several bugs in VM creation, VM launch and QEMU process cleanup are fixed. Local virtual machines
+(`.cvbi` packages, ISO/disk images), the built-in X11/Termux:X11 display, VNC and the terminal work
+exactly as before. Everything below is the upstream documentation and still applies.
+
 
 [![Latest release](https://img.shields.io/github/v/release/xoureldeen/Vectras-VM-Android)](https://github.com/xoureldeen/Vectras-VM-Android/releases)
 [![Total downloads](https://img.shields.io/github/downloads/xoureldeen/Vectras-VM-Android/total?cacheSeconds=3600)](https://github.com/xoureldeen/Vectras-VM-Android/releases)

@@ -116,7 +116,8 @@ public class VmControllerDialog extends DialogFragment {
                     binding.lnRemove.setOnClickListener(v -> {
                         if (isAdded()) {
                             DataMainRoms vmConfig = VMManager.getVMConfig(position);
-                            VMManager.deleteVMDialog(vmConfig.itemName, position, requireActivity());
+                            if (vmConfig != null)
+                                VMManager.deleteVMDialog(vmConfig.itemName, position, requireActivity());
                         }
                         dismiss();
                     });

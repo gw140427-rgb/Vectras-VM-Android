@@ -13,24 +13,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:fitsSystemWindows="true"
-        app:materialThemeOverlay="@style/ThemeOverlay.Material3Expressive.AppBarWithSearch"
         app:statusBarForeground="?attr/colorSurface">
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:layout_scrollFlags="enterAlways|scroll|snap" >
-            <com.google.android.material.search.SearchBar
-                android:id="@+id/searchbar"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_marginStart="8dp"
-                android:paddingStart="16dp"
-                android:hint="@string/home"
-                app:textCentered="false">
-            </com.google.android.material.search.SearchBar>
-        </com.google.android.material.appbar.MaterialToolbar>
+            app:title="@string/app_name"
+            app:layout_scrollFlags="enterAlways|scroll|snap" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.fragment.app.FragmentContainerView

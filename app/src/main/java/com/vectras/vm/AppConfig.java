@@ -32,11 +32,7 @@ public class AppConfig {
     public static String vectrasInfo = vectrasRaw + "info.md";
     public static String vectrasRepo = "https://github.com/xoureldeen/Vectras-VM-Android";
     public static String updateJson = vectrasRaw + "UpdateConfig.json";
-    public static String romStoreJson = vectrasRaw + "vroms-store.json";
-    public static String softwareStoreJson = vectrasRaw + "software-store.json";
     public static String blogJson = vectrasRaw + "news_list.json";
-    // public static final String storeJson = vectrasRaw + "store_list.json";
-    public static String storeJson = vectrasWebsiteRaw + "store_list.json";
 
     public static String romsJson(Activity activity) {
         if (Objects.equals(MainSettingsManager.getArch(activity), "X86_64")) {

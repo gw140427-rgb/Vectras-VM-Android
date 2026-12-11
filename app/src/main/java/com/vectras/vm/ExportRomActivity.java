@@ -97,6 +97,11 @@ public class ExportRomActivity extends AppCompatActivity {
         binding.edContent.setText(data.getString("desc", ""));
 
         current = VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
+        if (current == null) {
+            DialogUtils.oopsDialog(this, getString(R.string.an_error_occurred_and_vm_was_not_modified));
+            finish();
+            return;
+        }
 
         folderPicker = registerForActivityResult(
                 new ActivityResultContracts.CreateDocument("application/octet-stream"),

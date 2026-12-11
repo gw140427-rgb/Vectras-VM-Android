@@ -3,16 +3,12 @@ package com.vectras.vm.main;
 import static android.content.Intent.ACTION_VIEW;
 import static com.vectras.vm.VectrasApp.getApp;
 
-import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -30,7 +26,6 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.anbui.elephant.retrofit2utils.Retrofit2Utils;
 import com.anbui.elephant.vm.VmEditor;
@@ -39,13 +34,13 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
-import com.google.android.material.search.SearchView;
 import com.termux.app.TermuxActivity;
 import com.vectras.qemu.Config;
 import com.vectras.qemu.MainSettingsManager;
 import com.vectras.vm.AboutActivity;
 import com.vectras.vm.AppConfig;
 import com.vectras.vm.creator.VMCreatorActivity;
+import com.vectras.vm.creator.SetArchActivity;
 import com.vectras.vm.file.FilePickerDialog;
 import com.vectras.vm.settings.Minitools;
 import com.vectras.vm.R;
@@ -53,20 +48,13 @@ import com.vectras.vm.WebViewActivity;
 import com.vectras.vm.databinding.ActivityMainBinding;
 import com.vectras.vm.databinding.ActivityMainContentBinding;
 import com.vectras.vm.databinding.UpdateBottomDialogLayoutBinding;
-import com.vectras.vm.main.romstore.RomStoreHomeAdpater;
-import com.vectras.vm.main.softwarestore.SoftwareStoreFragment;
-import com.vectras.vm.main.softwarestore.SoftwareStoreHomeAdapter;
 import com.vectras.vm.databinding.BottomsheetdialogLoggerBinding;
-import com.vectras.vm.main.romstore.DataRoms;
-import com.vectras.vm.creator.SetArchActivity;
 import com.vectras.vm.VMManager;
 import com.vectras.vm.adapter.LogsAdapter;
 import com.vectras.vm.main.core.CallbackInterface;
 import com.vectras.vm.main.core.DisplaySystem;
 import com.vectras.vm.main.core.PendingCommand;
-import com.vectras.vm.main.core.SharedData;
 import com.vectras.vm.main.monitor.SystemMonitorFragment;
-import com.vectras.vm.main.romstore.RomStoreFragment;
 import com.vectras.vm.main.vms.VmsFragment;
 import com.vectras.vm.logger.VectrasStatus;
 import com.vectras.vm.settings.Settings2Activity;
@@ -85,34 +73,18 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
-public class MainActivity extends AppCompatActivity implements RomStoreFragment.RomStoreCallToHomeListener, VmsFragment.VmsCallToHomeListener, SoftwareStoreFragment.SoftwareStoreCallToHomeListener {
+public class MainActivity extends AppCompatActivity {
     private final String TAG = "HomeActivity";
     private static final String TAG_VMS_FRAGMENT = "vms_fragment";
-    private static final String TAG_ROM_STORE_FRAGMENT = "rom_store_fragment";
-    private static final String TAG_SOFTWARE_STORE_FRAGMENT = "software_store_fragment";
     private static final String TAG_MONITOR_FRAGMENT = "monitor_fragment";
-    private final int SEARCH_ROM_STORE = 0;
-    private final int SEARCH_SOFTWARE_STORE = 1;
     private int currentBottomBarSelectedItemId = 0;
-    private int currentSearchMode = 0;
     public static boolean isActivate = false;
     public static boolean isNeedRecreate = false;
     public static boolean isOpenHome = false;
-    public static boolean isOpenRomStore = false;
     ActivityMainBinding binding;
     ActivityMainContentBinding bindingContent;
-    private RomStoreHomeAdpater adapterRomStore;
-    private SoftwareStoreHomeAdapter adapterSoftwareStore;
-    private final List<DataRoms> listSearchData = new ArrayList<>();
-    private LinearLayoutManager layoutManager;
     private VmsFragment vmsFragment() {
         VmsFragment fragment = (VmsFragment) getSupportFragmentManager()
                 .findFragmentByTag(TAG_VMS_FRAGMENT);
@@ -125,17 +97,9 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
     public static CallbackInterface.HomeCallToVmsListener homeCallToVmsListener;
 
     public static void refeshVMListNow() {
-        homeCallToVmsListener.refeshVMList();
-    }
-
-    @Override
-    public void updateSearchStatus(boolean isReady) {
-        bindingContent.searchbar.setEnabled(isReady);
-    }
-
-    @Override
-    public void openRomStore() {
-        bindingContent.bottomNavigation.setSelectedItemId(R.id.item_romstore);
+        // Called from background work (VM created, deleted, stopped); the home screen may never
+        // have been opened, so the listener can still be null.
+        if (homeCallToVmsListener != null) homeCallToVmsListener.refeshVMList();
     }
 
     Handler handlerUpdateLog = new Handler(Looper.getMainLooper());
@@ -147,10 +111,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
 
-        VmsFragment.vmsCallToHomeListener = this;
-        RomStoreFragment.romStoreCallToHomeListener = this;
-        SoftwareStoreFragment.softwareStoreCallToHomeListener = this;
-
         EdgeToEdge.enable(this);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         bindingContent = binding.maincontent;
@@ -160,9 +120,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
         UIUtils.setOnApplyWindowInsetsListenerHorizontal(bindingContent.main);
         UIUtils.setOnApplyWindowInsetsListenerBottomOnly(bindingContent.containerView);
         UIUtils.setOnApplyWindowInsetsListenerNavigationView(binding.navView);
-        UIUtils.setOnApplyWindowInsetsListenerBottom(binding.rvSearch);
-        UIUtils.setOnApplyWindowInsetsListenerBottom(binding.lnSearchSuggestionsContent);
-        UIUtils.setOnApplyWindowInsetsListenerBottom(binding.lnSearchempty);
 
         initialize(bundle);
     }
@@ -175,7 +132,8 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
 
         setSupportActionBar(bindingContent.toolbar);
         if (getSupportActionBar() != null) {
-            getSupportActionBar().setDisplayShowTitleEnabled(false);
+            getSupportActionBar().setDisplayShowTitleEnabled(true);
+            getSupportActionBar().setTitle(R.string.app_name);
         }
 
         ActionBarDrawerToggle toggle = new ActionBarDrawerToggle(this, binding.drawerLayout, bindingContent.toolbar,
@@ -190,24 +148,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
                     .commit();
         }
 
-        binding.searchview.setupWithSearchBar(bindingContent.searchbar);
-
-        bindingContent.searchbar.inflateMenu(R.menu.searchbar_menu);
-        bindingContent.searchbar.setOnMenuItemClickListener(
-                menuItem -> {
-                    if (menuItem.getItemId() == R.id.importrom) {
-                        Intent intent = new Intent();
-                        intent.setClass(getApplicationContext(), VMCreatorActivity.class);
-                        intent.putExtra("importcvbinow", "");
-                        startActivity(intent);
-                    } else if (menuItem.getItemId() == R.id.backtothedisplay) {
-                        DisplaySystem.launch(this);
-                    }
-                    return true;
-                });
-
-        bindingContent.searchbar.setEnabled(false);
-
         bindingContent.bottomNavigation.setOnItemSelectedListener(item -> {
             FragmentManager fragmentManager = getSupportFragmentManager();
             FragmentTransaction fragmentTransaction = fragmentManager.beginTransaction();
@@ -217,9 +157,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
             int id = item.getItemId();
 
             if (id == currentBottomBarSelectedItemId) {
-                if (id == R.id.item_romstore || id == R.id.item_softwarestore) {
-                    if (bindingContent.searchbar.isEnabled()) binding.searchview.show();
-                }
                 return true;
             }
 
@@ -234,46 +171,18 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
                 }
 
                 bindingContent.efabCreate.setVisibility(View.VISIBLE);
-                bindingContent.searchbar.setHint(getText(R.string.home));
-                bindingContent.searchbar.setEnabled(false);
             } else {
                 fragmentTransaction.hide(vms);
                 Fragment selectedFragment;
 
-                if (id == R.id.item_romstore) {
-                    selectedFragment = new RomStoreFragment();
-                    selectedTag = TAG_ROM_STORE_FRAGMENT;
-                    bindingContent.efabCreate.setVisibility(View.GONE);
-                    bindingContent.searchbar.setEnabled(true);
-                    bindingContent.searchbar.setHint(getText(R.string.search));
-                    currentSearchMode = SEARCH_ROM_STORE;
-                    adapterRomStore = new RomStoreHomeAdpater(this, listSearchData, true);
-                    binding.rvSearch.setAdapter(adapterRomStore);
-                    adapterRomStoreSearchSuggestions = new RomStoreHomeAdpater(this, getSearchSuggestionList(), true);
-                    binding.rvSearchSuggestion.setAdapter(adapterRomStoreSearchSuggestions);
-                } else if (id == R.id.item_softwarestore) {
-                    selectedFragment = new SoftwareStoreFragment();
-                    selectedTag = TAG_SOFTWARE_STORE_FRAGMENT;
-                    bindingContent.efabCreate.setVisibility(View.GONE);
-                    bindingContent.searchbar.setEnabled(true);
-                    bindingContent.searchbar.setHint(getText(R.string.search));
-                    currentSearchMode = SEARCH_SOFTWARE_STORE;
-                    adapterSoftwareStore = new SoftwareStoreHomeAdapter(this, listSearchData, true);
-                    binding.rvSearch.setAdapter(adapterSoftwareStore);
-                    adapterSoftwareStoreSearchSuggestions = new SoftwareStoreHomeAdapter(this, getSearchSuggestionList(), true);
-                    binding.rvSearchSuggestion.setAdapter(adapterSoftwareStoreSearchSuggestions);
-                } else if (id == R.id.item_monitor) {
+                if (id == R.id.item_monitor) {
                     selectedFragment = new SystemMonitorFragment();
                     selectedTag = TAG_MONITOR_FRAGMENT;
                     bindingContent.efabCreate.setVisibility(View.GONE);
-                    bindingContent.searchbar.setHint(getText(R.string.system_monitor));
-                    bindingContent.searchbar.setEnabled(false);
                 } else {
                     selectedFragment = new VmsFragment();
                     selectedTag = TAG_VMS_FRAGMENT;
                     bindingContent.efabCreate.setVisibility(View.VISIBLE);
-                    bindingContent.searchbar.setHint(getText(R.string.home));
-                    bindingContent.searchbar.setEnabled(false);
                 }
 
                 if (!isInVmsFragment && currentFragment != null) fragmentTransaction.remove(currentFragment);
@@ -298,8 +207,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
             public void handleOnBackPressed() {
                 if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     binding.drawerLayout.closeDrawer(GravityCompat.START);
-                } else if (binding.searchview.isShowing()) {
-                    binding.searchview.hide();
                 } else if (bindingContent.bottomNavigation.getSelectedItemId() != R.id.item_home) {
                     bindingContent.bottomNavigation.setSelectedItemId(R.id.item_home);
                     showBottomBarAndFab();
@@ -320,56 +227,16 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
             }
         });
 
-        layoutManager = new LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false);
-        binding.rvSearch.setLayoutManager(layoutManager);
-        binding.rvSearch.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                super.onScrolled(recyclerView, dx, dy);
-
-                int totalItemCount = layoutManager.getItemCount();
-                int lastVisibleItem = layoutManager.findLastVisibleItemPosition();
-
-                if (lastVisibleItem >= totalItemCount - 2) {
-                    if (currentSearchMode == SEARCH_ROM_STORE) {
-                        adapterRomStore.loadMore();
-                    } else {
-                        adapterSoftwareStore.loadMore();
-                    }
-                }
-            }
-        });
-
-        binding.searchview.getEditText().
-
-                addTextChangedListener(new TextWatcher() {
-                    @Override
-                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                    }
-
-                    @Override
-                    public void afterTextChanged(Editable s) {
-                        search(s.toString());
-                    }
-
-                    @Override
-                    public void onTextChanged(CharSequence newText, int start, int before, int count) {
-                    }
-                });
-
         new LibraryChecker(this).
         checkMissingLibraries(this);
 
         setupDrawer();
-        DialogUtils.joinTelegram(this);
         NotificationUtils.clearAll(this);
 
         if (MainSettingsManager.getPromptUpdateVersion(this))
             updateApp();
 
         NotificationUtils.requestPermission(this);
-
-        setupSearch();
     }
 
     @Override
@@ -408,6 +275,13 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
         int id = item.getItemId();
         if (id == R.id.shutdown) {
             VMManager.requestKillAllQemuProcess(this, null);
+        } else if (id == R.id.importrom) {
+            Intent intent = new Intent();
+            intent.setClass(getApplicationContext(), VMCreatorActivity.class);
+            intent.putExtra("importcvbinow", "");
+            startActivity(intent);
+        } else if (id == R.id.backtothedisplay) {
+            DisplaySystem.launch(this);
         }
 
         return super.onOptionsItemSelected(item);
@@ -424,7 +298,11 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
         }
 
         Config.ui = MainSettingsManager.getVmUi(this);
-        Config.defaultVNCPort = Integer.parseInt(MainSettingsManager.getVncExternalDisplay(this));
+        try {
+            Config.defaultVNCPort = Integer.parseInt(MainSettingsManager.getVncExternalDisplay(this).trim());
+        } catch (NumberFormatException e) {
+            Log.e(TAG, "onResume: invalid VNC display number, using the default.", e);
+        }
         Config.forceRefeshVNCDisplay = MainSettingsManager.getForceRefeshVNCDisplay(this);
 
         if (!MainSettingsManager.getVncExternal(this))
@@ -450,14 +328,8 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
             PendingCommand.paramsNotebookConfig = null;
         }
 
-        binding.lnSearchFilters.setVisibility(MainSettingsManager.getSearchFilters(this) ? View.VISIBLE : View.GONE);
-
-        if (isOpenRomStore) {
-            isOpenRomStore = false;
-            bindingContent.bottomNavigation.setSelectedItemId(R.id.item_romstore);
-        } else if (isOpenHome) {
+        if (isOpenHome) {
             isOpenHome = false;
-            if (binding.searchview.isShowing()) binding.searchview.hide();
             bindingContent.bottomNavigation.setSelectedItemId(R.id.item_home);
             showBottomBarAndFab();
         }
@@ -470,11 +342,7 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
 
         currentBottomBarSelectedItemId = bindingContent.bottomNavigation.getSelectedItemId();
 
-        if (currentBottomBarSelectedItemId == R.id.item_romstore) {
-            currentFragment = fm.findFragmentByTag(TAG_ROM_STORE_FRAGMENT);
-        } else if (currentBottomBarSelectedItemId == R.id.item_softwarestore) {
-            currentFragment = fm.findFragmentByTag(TAG_SOFTWARE_STORE_FRAGMENT);
-        } else if (currentBottomBarSelectedItemId == R.id.item_monitor) {
+        if (currentBottomBarSelectedItemId == R.id.item_monitor) {
             currentFragment = fm.findFragmentByTag(TAG_MONITOR_FRAGMENT);
         } else if (currentBottomBarSelectedItemId == R.id.item_home) {
             currentFragment = fm.findFragmentByTag(TAG_VMS_FRAGMENT);
@@ -497,11 +365,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
             }
             if (id == R.id.navigation_item_help) {
                 IntentUtils.openUrl(this, AppConfig.vectrasHelp, true);
-            } else if (id == R.id.navigation_item_website) {
-                String tw = AppConfig.vectrasWebsite;
-                Intent w = new Intent(ACTION_VIEW);
-                w.setData(Uri.parse(tw));
-                startActivity(w);
             } else if (id == R.id.navigation_item_desktop) {
                 DisplaySystem.launch(this);
             } else if (id == R.id.navigation_item_terminal) {
@@ -520,11 +383,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
                 } else {
                     FileUtils.openFolder(this, AppConfig.maindirpath);
                 }
-            } else if (id == R.id.navigation_item_donate) {
-                String tw = "https://www.patreon.com/VectrasTeam";
-                Intent w = new Intent(ACTION_VIEW);
-                w.setData(Uri.parse(tw));
-                startActivity(w);
             } else if (id == R.id.mini_tools) {
                 Intent intent = new Intent();
                 intent.setClass(this, Minitools.class);
@@ -539,8 +397,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
                     intent.setData(Uri.parse("https://www.qemu.org/docs/master/"));
                 }
                 startActivity(intent);
-            } else if (id == R.id.navigation_item_try_play_store_version) {
-                IntentUtils.launchPlayStoreVersion(this);
             }
 
             return false;
@@ -629,256 +485,6 @@ public class MainActivity extends AppCompatActivity implements RomStoreFragment.
                 }
             }
         }));
-    }
-
-    @SuppressLint("NotifyDataSetChanged")
-    private void search(String keyword) {
-        try {
-            // Extract data from JSON and store into ArrayList as class objects
-            List<DataRoms> filteredData = new ArrayList<>();
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                filteredData = (currentSearchMode == SEARCH_ROM_STORE ? SharedData.dataRomStore.stream() : SharedData.dataSoftwareStore.stream())
-                        .filter(rom -> {
-                            String romName = (rom.romName != null) ? rom.romName : "";
-                            String romKernel = (rom.romKernel != null) ? rom.romKernel : "";
-
-                            return (romName.toLowerCase().contains(keyword.toLowerCase())
-                                    || romKernel.toLowerCase().contains(keyword.toLowerCase())) && filterSearch(rom.romArch, rom.romKernel, rom.gui);
-                        })
-                        .collect(Collectors.toList());
-            } else {
-                for (DataRoms rom : (currentSearchMode == SEARCH_ROM_STORE ? SharedData.dataRomStore : SharedData.dataSoftwareStore)) {
-                    if (rom.romName.toLowerCase().contains(keyword.toLowerCase()) ||
-                            rom.romKernel.toLowerCase().contains(keyword.toLowerCase())) {
-                        if (filterSearch(rom.romArch, rom.romKernel, rom.gui)) filteredData.add(rom);
-                    }
-                }
-            }
-
-            listSearchData.clear();
-            listSearchData.addAll(filteredData);
-        } catch (Exception e) {
-            Log.e("RomManagerActivity", "Json parsing error: " + e.getMessage());
-        }
-
-        if (listSearchData.isEmpty()) {
-            if (
-                    (MainSettingsManager.getSearchFilters(this) ||
-                    MainSettingsManager.getSearchRandomSuggestion(this)) &&
-                    searchArchTags.isEmpty() &&
-                            searchOsTags.isEmpty() &&
-                            searchIsGui == null
-            ) {
-                binding.lnSearchempty.setVisibility(View.VISIBLE);
-                binding.lnSearchSuggestions.setVisibility(View.GONE);
-            } else {
-                binding.lnSearchempty.setVisibility(View.GONE);
-                binding.lnSearchSuggestions.setVisibility(View.VISIBLE);
-                binding.lnSearchSuggestionsSearchEmpty.setVisibility(View.VISIBLE);
-
-//                if (currentSearchMode == SEARCH_ROM_STORE) {
-//                    if (adapterRomStoreSearchSuggestions != null)
-//                        adapterRomStoreSearchSuggestions.submitList(getSearchSuggestionList());
-//                } else {
-//                    if (adapterSoftwareStoreSearchSuggestions != null)
-//                        adapterSoftwareStoreSearchSuggestions.submitList(getSearchSuggestionList());
-//                }
-            }
-            binding.rvSearch.setVisibility(View.GONE);
-        } else if (binding.searchview.getEditText().getText().toString().isEmpty()) {
-            binding.lnSearchempty.setVisibility(View.GONE);
-            binding.lnSearchSuggestions.setVisibility(View.VISIBLE);
-            binding.lnSearchSuggestionsSearchEmpty.setVisibility(View.GONE);
-            binding.rvSearch.setVisibility(View.GONE);
-
-            if (currentSearchMode == SEARCH_ROM_STORE) {
-                if (adapterRomStoreSearchSuggestions != null)
-                    adapterRomStoreSearchSuggestions.submitList(getSearchSuggestionList());
-            } else {
-                if (adapterSoftwareStoreSearchSuggestions != null)
-                    adapterSoftwareStoreSearchSuggestions.submitList(getSearchSuggestionList());
-            }
-        } else {
-            binding.lnSearchSuggestions.setVisibility(View.GONE);
-            binding.rvSearch.setVisibility(View.VISIBLE);
-        }
-
-        if (currentSearchMode == SEARCH_ROM_STORE ) {
-            if (adapterRomStore != null) {
-                adapterRomStore.submitList(listSearchData);
-            }
-        } else {
-            if (adapterSoftwareStore != null) {
-                adapterSoftwareStore.submitList(listSearchData);
-            }
-        }
-    }
-
-    private final String SEARCH_ARCH_X86_64_TAG = "X86_64";
-    private final String SEARCH_ARCH_ARM64_TAG = "ARM64";
-    private final String SEARCH_ARCH_I386_TAG = "I386";
-    private final String SEARCH_ARCH_PPC_TAG = "PPC";
-
-    private String searchArchTags = "";
-
-    private final String SEARCH_OS_LINUX_TAG = "linux";
-    private final String SEARCH_OS_WINDOWS_TAG = "windows";
-    private final String SEARCH_OS_MACOS_TAG = "apple";
-    private final String SEARCH_OS_ANDROID_TAG = "android";
-    private final String SEARCH_OS_BSD_TAG = "bsd";
-    private final String SEARCH_OS_OTHER_TAG = "other";
-
-    private String searchOsTags = "";
-
-    private Boolean searchIsGui;
-
-    private RomStoreHomeAdpater adapterRomStoreSearchSuggestions;
-    private SoftwareStoreHomeAdapter adapterSoftwareStoreSearchSuggestions;
-
-    private void setupSearch() {
-        binding.searchview.addTransitionListener((searchView, previousState, newState) -> {
-            if (newState == SearchView.TransitionState.HIDDEN) {
-                binding.chipGroupSearchFilterArch.clearCheck();
-                binding.chipGroupSearchFilterOs.clearCheck();
-                binding.chipGroupSearchFilterUi.clearCheck();
-            }
-        });
-
-        binding.rvSearchSuggestion.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false));
-
-        binding.chipGroupSearchFilterArch.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            searchArchTags = "";
-
-            for (int id : checkedIds) {
-                String checkedtag = "";
-
-                if (id == R.id.chip_search_filter_arch_x86_64) {
-                    checkedtag = SEARCH_ARCH_X86_64_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_arch_arm64) {
-                    checkedtag = SEARCH_ARCH_ARM64_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_arch_i386) {
-                    checkedtag = SEARCH_ARCH_I386_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_arch_ppc) {
-                    checkedtag = SEARCH_ARCH_PPC_TAG + ",";
-                }
-
-                searchArchTags += checkedtag;
-            }
-
-            if (!binding.searchview.getEditText().getText().toString().isEmpty()) {
-                search(binding.searchview.getEditText().getText().toString());
-            }
-        });
-
-        binding.chipGroupSearchFilterOs.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            searchOsTags = "";
-
-            for (int id : checkedIds) {
-                String checkedtag = "";
-
-                if (id == R.id.chip_search_filter_os_linux) {
-                    checkedtag = SEARCH_OS_LINUX_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_os_windows) {
-                    checkedtag = SEARCH_OS_WINDOWS_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_os_mac) {
-                    checkedtag = SEARCH_OS_MACOS_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_os_android) {
-                    checkedtag = SEARCH_OS_ANDROID_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_os_bsd) {
-                    checkedtag = SEARCH_OS_BSD_TAG + ",";
-                }
-
-                if (id == R.id.chip_search_filter_os_other) {
-                    checkedtag = SEARCH_OS_OTHER_TAG + ",";
-                }
-
-                searchOsTags += checkedtag;
-            }
-
-            if (!binding.searchview.getEditText().getText().toString().isEmpty()) {
-                search(binding.searchview.getEditText().getText().toString());
-            }
-        });
-
-        binding.chipGroupSearchFilterUi.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            searchIsGui = null;
-            for (int id : checkedIds) {
-                Boolean isGui = null;
-
-                if (id == R.id.chip_search_filter_ui_gui) {
-                    isGui = true;
-                }
-
-                if (id == R.id.chip_search_filter_ui_no_gui) {
-                    isGui = false;
-                }
-
-                searchIsGui = isGui;
-            }
-
-            if (!binding.searchview.getEditText().getText().toString().isEmpty()) {
-                search(binding.searchview.getEditText().getText().toString());
-            }
-        });
-
-    }
-
-    private boolean filterSearch(String arch, String os, boolean gui) {
-        return (searchArchTags.isEmpty() || searchArchTags.contains(arch)) &&
-                (searchOsTags.isEmpty() || searchOsTags.contains(os)) &&
-                (searchIsGui == null || searchIsGui == gui);
-    }
-
-    private List<DataRoms> getSearchSuggestionList() {
-        if (!MainSettingsManager.getSearchRandomSuggestion(this)) {
-            binding.lnSearchSuggestionList.setVisibility(View.GONE);
-            return new ArrayList<>();
-        }
-
-        List<DataRoms> list = currentSearchMode == SEARCH_ROM_STORE ? SharedData.dataRomStore : SharedData.dataSoftwareStore;
-
-        if (list.isEmpty()) {
-            binding.lnSearchSuggestionList.setVisibility(View.GONE);
-            return new ArrayList<>();
-        } else {
-            binding.lnSearchSuggestionList.setVisibility(View.VISIBLE);
-        }
-
-        List<DataRoms> suggestionList = new ArrayList<>();
-
-        int addedCount = 0;
-        Set<String> added = new HashSet<>();
-
-        if (list.size() > 3) {
-            while (addedCount < 3) {
-                int position = new Random().nextInt(list.size());
-
-                if (!added.contains(list.get(position).id.isEmpty() ? list.get(position).vecid : list.get(position).id)) {
-                    suggestionList.add(list.get(position));
-                    added.add(list.get(position).id.isEmpty() ? list.get(position).vecid : list.get(position).id);
-                    addedCount++;
-                }
-            }
-        } else {
-            suggestionList.addAll(list);
-        }
-
-        return suggestionList;
     }
 
     private void showLogsDialog() {

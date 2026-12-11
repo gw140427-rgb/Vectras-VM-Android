@@ -27,9 +27,9 @@ import com.vectras.vterm.Terminal2;
 import java.util.Objects;
 
 public class MainService extends Service {
-    public static String CHANNEL_ID = "Vectras VM Service";
+    public static String CHANNEL_ID = "NeoVM Service";
     private final int NOTIFICATION_ID = 1;
-    public static String vmName = "Vectras VM";
+    public static String vmName = "NeoVM";
     public static String env = null;
     private static String TAG = "MainService";
     public static MainService service;
@@ -59,21 +59,21 @@ public class MainService extends Service {
         startForeground(NOTIFICATION_ID, notification);
 
         if (env != null) {
-            if (service != null) {
-                startCommand(vmName, env, activityContext);
-            }
+            // The activity context may be gone (e.g. the process was restarted), so fall back to the service itself.
+            startCommand(vmName, env, activityContext != null ? activityContext : this);
         } else {
             Log.e(TAG, "env is null");
         }
     }
 
     public static void stopService() {
+        MainService currentService = service;
+        if (currentService == null) return;
+
         new Thread(() -> {
-            if (service != null) {
-                service.stopForeground(true);
-                service.stopSelf();
-                VMManager.killallqemuprocesses(activityContext);
-            }
+            currentService.stopForeground(true);
+            currentService.stopSelf();
+            VMManager.killallqemuprocesses(currentService);
         }).start();
     }
 
@@ -104,12 +104,18 @@ public class MainService extends Service {
             );
 
             NotificationManager manager = getSystemService(NotificationManager.class);
-            manager.createNotificationChannel(serviceChannel);
+            if (manager != null) manager.createNotificationChannel(serviceChannel);
         }
     }
 
     public static void startCommand(String vmName, String env, Context context) {
-        Terminal2 terminal2 = new Terminal2(activityContext);
+        Context commandContext = context != null ? context : MainService.service;
+        if (commandContext == null) {
+            Log.e(TAG, "startCommand: no usable context");
+            return;
+        }
+
+        Terminal2 terminal2 = new Terminal2(commandContext);
         terminal2.setDefaultShellBash();
         terminal2.setStartup("export XDG_RUNTIME_DIR=/tmp && unset PULSE_SERVER");
         terminal2.execute(env, new Terminal2.Terminal2Callback() {
@@ -120,57 +126,64 @@ public class MainService extends Service {
 
             @Override
             public void onFinished(String command, String log, int status) {
-                if (context instanceof Activity activity) {
-                    if (activity.isFinishing() || activity.isDestroyed()) {
-                        return;
-                    }
-                } else {
-                    Log.e(TAG, "context is not an Activity");
+                // Always release the foreground service so the notification does not stay behind,
+                // even when the screen that launched the VM is already gone.
+                VmServiceManager.stopService(commandContext);
+
+                if (!isUsableActivity(commandContext)) {
+                    Log.e(TAG, "onFinished: context is not an usable Activity");
                     return;
                 }
+
+                Activity activity = (Activity) commandContext;
 
                 if (!(log.trim().isEmpty() || log.trim().equals(MainStartVM.TAG_FINISHED_WITHOUT_ERROR))) {
                     new Handler(Looper.getMainLooper()).post(() -> {
                         MainStartVM.dismissDialog();
 
-                        if (!VMManager.isExecutedCommandError(command, log, context)) {
-                            if (!SettingsData.alwaysShowLog(context) && status == terminal2.SUCCESS) return;
+                        if (!VMManager.isExecutedCommandError(command, log, commandContext)) {
+                            if (!SettingsData.alwaysShowLog(commandContext) && status == terminal2.SUCCESS) return;
 
                             String finalLog = log.contains(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) ? log.substring(0, log.lastIndexOf(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) - 1) : log;
 
-                            DialogUtils.twoDialog(context, vmName, finalLog, context.getString(R.string.copy), context.getString(R.string.close), true, R.drawable.stack_24px, true,
-                                    () -> ClipboardUltils.copyToClipboard(context, log), null, null);
+                            DialogUtils.twoDialog(commandContext, vmName, finalLog, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.stack_24px, true,
+                                    () -> ClipboardUltils.copyToClipboard(commandContext, log), null, null);
                         }
                     });
                 }
-
-                VmServiceManager.stopService(context);
             }
 
             @Override
             public void onError(String command, Exception exception) {
-                if (context instanceof Activity activity) {
-                    if (activity.isFinishing() || activity.isDestroyed()) {
-                        return;
-                    }
-                } else {
-                    Log.e(TAG, "context is not an Activity");
-                    return;
-                }
+                String message = exception.getMessage() != null ? exception.getMessage() : exception.toString();
 
                 new Handler(Looper.getMainLooper()).post(() -> {
                     VMManager.isQemuStopedWithError = true;
                     MainStartVM.dismissDialog();
 
-                    if (Objects.requireNonNull(exception.getMessage()).contains("android.content.Context.getFilesDir()")) {
-                        CrashTrackerUtils.showCoreFeatureErrorDialog(activity,exception);
+                    // Stop the foreground service in every case; otherwise it stays running with its notification.
+                    VmServiceManager.stopService(commandContext);
+
+                    if (!isUsableActivity(commandContext)) {
+                        Log.e(TAG, "onError: context is not an usable Activity");
                         return;
                     }
 
-                    DialogUtils.twoDialog(context, activity.getString(R.string.something_went_wrong), exception.getMessage(), context.getString(R.string.copy), context.getString(R.string.close), true, R.drawable.round_terminal_24, true,
-                            () -> ClipboardUltils.copyToClipboard(context, exception.getMessage()), null, null);
+                    Activity activity = (Activity) commandContext;
+
+                    if (message.contains("android.content.Context.getFilesDir()")) {
+                        CrashTrackerUtils.showCoreFeatureErrorDialog(activity, exception);
+                        return;
+                    }
+
+                    DialogUtils.twoDialog(commandContext, activity.getString(R.string.something_went_wrong), message, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.round_terminal_24, true,
+                            () -> ClipboardUltils.copyToClipboard(commandContext, message), null, null);
                 });
             }
         });
+    }
+
+    private static boolean isUsableActivity(Context context) {
+        return context instanceof Activity activity && !activity.isFinishing() && !activity.isDestroyed();
     }
 }

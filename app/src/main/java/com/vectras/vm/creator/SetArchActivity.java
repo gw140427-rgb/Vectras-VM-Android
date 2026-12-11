@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.DragEvent;
-import android.view.Menu;
 import android.view.View;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -16,7 +15,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.vectras.qemu.MainSettingsManager;
 import com.vectras.vm.R;
 import com.vectras.vm.databinding.ActivitySetArchBinding;
-import com.vectras.vm.main.MainActivity;
 import com.vectras.vm.utils.DialogUtils;
 import com.vectras.vm.utils.FileUtils;
 import com.vectras.vm.utils.IntentUtils;
@@ -48,15 +46,6 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
         setSupportActionBar(binding.toolbar);
         binding.toolbar.setNavigationOnClickListener(v -> finish());
 
-        binding.toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.roms_store) {
-                MainActivity.isOpenRomStore = true;
-                finish();
-                return true;
-            }
-            return false;
-        });
-
         binding.bntimport.setOnDragListener((v, event) -> {
             Log.i("Drag", "onDrag: " + event.getAction());
             switch (event.getAction()) {
@@ -75,11 +64,16 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                         String filePath = FileUtils.getFilePathFromUri(getApplicationContext(), uri);
 
                         new Thread (() -> {
-                            if (filePath == null) FileUtils.getPath(this, uri);
+                            String finalPath = filePath;
+                            if (finalPath == null || finalPath.isEmpty())
+                                finalPath = FileUtils.getPath(this, uri);
 
-                            File file = filePath != null ? new File(filePath) : null;
+                            File file = (finalPath != null && !finalPath.isEmpty()) ? new File(finalPath) : null;
+                            String resolvedPath = finalPath;
 
                             runOnUiThread(() -> {
+                                if (isFinishing() || isDestroyed()) return;
+
                                 if (file != null) {
                                     Intent intent = new Intent();
                                     intent.setClass(getApplicationContext(), VMCreatorActivity.class);
@@ -87,7 +81,7 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                                     intent.putExtra("romextra", "");
                                     intent.putExtra("romname", "");
                                     intent.putExtra("romicon", "");
-                                    intent.putExtra("rompath", filePath);
+                                    intent.putExtra("rompath", resolvedPath);
                                     intent.putExtra("romfilename", file.getName());
                                     startActivity(intent);
                                     finish();
@@ -135,11 +129,5 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
             startActivity(intent);
             finish();
         }
-    }
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.set_arch_toolbar_menu, menu);
-        return true;
     }
 }
