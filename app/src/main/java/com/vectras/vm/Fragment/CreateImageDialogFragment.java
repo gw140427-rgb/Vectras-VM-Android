@@ -22,6 +22,7 @@ import com.vectras.vm.AppConfig;
 import com.vectras.vm.R;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.utils.DialogUtils;
+import com.vectras.vm.utils.FileUtils;
 import com.vectras.vm.utils.ProgressDialog;
 import com.vectras.vterm.Terminal2;
 
@@ -89,34 +90,57 @@ public class CreateImageDialogFragment extends DialogFragment {
         imageSize.addTextChangedListener(afterTextChangedListener);
 
         createQcow2Btn.setOnClickListener(v -> {
-            File vDir = new File(folder);
-            if (!vDir.exists()) {
-                vDir.mkdirs();
+            String imageNameText = Objects.requireNonNull(imageName.getText()).toString().trim();
+            String imageSizeText = Objects.requireNonNull(imageSize.getText()).toString().trim();
+
+            // A name or a size that qemu-img cannot use used to fail with a raw shell error.
+            if (!isValidImageName(imageNameText) || !isValidImageSize(imageSizeText)) {
+                DialogUtils.oopsDialog(requireActivity(), getString(R.string.something_went_wrong));
+                return;
             }
+
+            File vDir = new File(folder);
+            if (!vDir.exists() && !vDir.mkdirs()) {
+                DialogUtils.oopsDialog(requireActivity(), getString(R.string.unable_to_create_the_directory_to_create_the_vm));
+                return;
+            }
+
+            // The fragment can be detached by the time the background work ends; keep a context
+            // that outlives the view instead of calling requireContext() off the main thread.
+            android.content.Context appContext = requireContext().getApplicationContext();
+            String imagePath = new File(vDir, imageNameText + ".qcow2").getAbsolutePath();
 
             ProgressDialog progressDialog = new ProgressDialog(requireActivity());
             progressDialog.setText(getString(R.string.just_a_sec));
             progressDialog.show();
 
             new Thread(() -> {
-                String result = new Terminal2(requireContext()).executeOnThisThread("qemu-img create -f qcow2 \"" + folder + Objects.requireNonNull(imageName.getText()) + ".qcow2\" " +
-                        Objects.requireNonNull(imageSize.getText()) + "G").trim();
+                String result = new Terminal2(appContext).executeOnThisThread(
+                        "qemu-img create -f qcow2 \"" + imagePath + "\" " + imageSizeText + "G");
+                result = result == null ? "" : result.trim();
 
-                if (isMarkPendingAdd) VmFileManager.markPendingAdd(folder + Objects.requireNonNull(imageName.getText()) + ".qcow2");
+                boolean isCreated = FileUtils.isFileExists(imagePath) && !result.toLowerCase().contains("error");
+
+                if (isCreated && isMarkPendingAdd) VmFileManager.markPendingAdd(imagePath);
+
+                if (!isAdded()) return;
+
+                String finalResult = result;
                 requireActivity().runOnUiThread(() -> {
                     progressDialog.dismiss();
-                    if (result.endsWith("_bits=16")) {
-                        if (customRom) {
-                            if(drive != null)
-                                drive.setText(folder + imageName.getText().toString() + ".qcow2");
 
-                            if(driveLayout != null)
+                    if (isCreated) {
+                        if (customRom) {
+                            if (drive != null)
+                                drive.setText(imagePath);
+
+                            if (driveLayout != null)
                                 driveLayout.setEndIconDrawable(R.drawable.more_vert_24px);
                         }
 
                         dismiss();
                     } else {
-                        DialogUtils.oopsDialog(requireActivity(), getString(R.string.something_went_wrong) + "\n\n" + result);
+                        DialogUtils.oopsDialog(requireActivity(), getString(R.string.something_went_wrong) + "\n\n" + finalResult);
                     }
                 });
             }).start();
@@ -128,5 +152,26 @@ public class CreateImageDialogFragment extends DialogFragment {
 
     private boolean isFilled(TextInputEditText TXT) {
         return !Objects.requireNonNull(TXT.getText()).toString().trim().isEmpty();
+    }
+
+    /** A disk name ends up inside a shell command and a file path, so keep it simple. */
+    private boolean isValidImageName(String name) {
+        return !name.isEmpty() && !name.contains("/") && !name.contains("\\") && !name.contains("..");
+    }
+
+    /** Size in GB, digits only. The upper bound avoids a size that no device can hold. */
+    private boolean isValidImageSize(String size) {
+        if (size.isEmpty() || size.length() > 4) return false;
+
+        for (int i = 0; i < size.length(); i++) {
+            if (!Character.isDigit(size.charAt(i))) return false;
+        }
+
+        try {
+            int value = Integer.parseInt(size);
+            return value >= 1 && value <= 2048;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }

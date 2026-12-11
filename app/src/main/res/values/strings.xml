@@ -1240,4 +1240,70 @@ E.g. <b>META</b> for <i>META key</i>, \n
 
     <!-- ========================== TERMUX-X11 STRINGS ========================== -->
     <!-- <string name="plugin_info" translatable="false">lol</string> -->
+
+    <!-- NeoVM power features: snapshots, automatic boot, SSH, presets, firmware, TPM, diagnosis -->
+    <string name="quick_snapshot">Quick snapshot</string>
+    <string name="quick_snapshot_note">Save the running state and boot from it next time</string>
+    <string name="snapshot_save_now">Save snapshot now</string>
+    <string name="snapshot_saved">Snapshot saved</string>
+    <string name="snapshot_save_failed">Could not save the snapshot</string>
+    <string name="snapshot_list">Snapshot list</string>
+    <string name="snapshot_boot_enabled">Boot this snapshot next time</string>
+    <string name="snapshot_boot_disabled">Do not load a snapshot at boot</string>
+    <string name="snapshot_delete">Delete snapshot</string>
+    <string name="snapshot_deleted">Snapshot deleted</string>
+    <string name="snapshot_none">There is no snapshot yet</string>
+    <string name="snapshot_requires_qcow2">This VM disk is not qcow2, so internal snapshots are not available. Create or convert the disk to qcow2 to use quick snapshots.</string>
+    <string name="snapshot_only_while_running">Start the VM to save or list snapshots.</string>
+    <string name="snapshot_list_failed">Could not read the snapshot list.</string>
+    <string name="snapshot_boot_tag">Boot snapshot: %1$s</string>
+    <string name="auto_start_vm">Boot when NeoVM opens</string>
+    <string name="auto_start_vm_note">NeoVM starts this VM automatically once when the app opens.</string>
+    <string name="auto_start_enabled">This VM will boot when NeoVM opens.</string>
+    <string name="auto_start_disabled">Automatic boot is off.</string>
+    <string name="auto_start_enabled_button">Turn on</string>
+    <string name="auto_start_disabled_button">Turn off</string>
+    <string name="ssh_forwarding">SSH port forwarding</string>
+    <string name="ssh_forwarding_note">Forwards a host port to guest port 22 so you can connect from this device.</string>
+    <string name="ssh_forwarding_on">SSH forwarding: on</string>
+    <string name="ssh_forwarding_off">SSH forwarding: off</string>
+    <string name="ssh_connect">Connect over SSH</string>
+    <string name="ssh_command_copied">SSH command copied</string>
+    <string name="ssh_no_terminal_app">No SSH app answered, so the command was copied instead.</string>
+    <string name="ssh_open_terminal">Open in app</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="os_presets">OS presets</string>
+    <string name="os_presets_note">Fill CPU, memory, display and network in one tap</string>
+    <string name="preset_light_cli">Light Linux (CLI)</string>
+    <string name="preset_desktop_linux">Desktop Linux</string>
+    <string name="preset_windows_arm64">Windows on ARM64</string>
+    <string name="preset_windows_x86">Windows on x86_64</string>
+    <string name="preset_recommended">Recommended for this device</string>
+    <string name="preset_applied">Preset applied: %1$s</string>
+    <string name="firmware_mode">Firmware</string>
+    <string name="firmware_legacy_bios">Legacy BIOS</string>
+    <string name="firmware_uefi">UEFI (OVMF)</string>
+    <string name="firmware_custom">Custom (advanced parameters)</string>
+    <string name="boot_order_disk_first">Disk first (c to d)</string>
+    <string name="boot_order_cdrom_first">ISO (CD-ROM) first (d to c)</string>
+    <string name="tpm_2_0">TPM 2.0</string>
+    <string name="tpm_unavailable">Not included in this build: the swtpm binary is missing, so TPM stays off.</string>
+    <string name="tpm_available_note">Starts swtpm with this VM. Windows 11 requires TPM 2.0.</string>
+    <string name="qemu_diagnosis">Why did QEMU stop?</string>
+    <string name="qemu_diagnosis_no_log">There is no run log for this VM yet.</string>
+    <string name="diagnosis_memory">Out of memory: the VM asked for more RAM than the device can give.</string>
+    <string name="diagnosis_disk_missing">Disk or ISO file not found: a path in the VM settings points to a missing file.</string>
+    <string name="diagnosis_port_in_use">Port already in use: another app or VM holds the forwarded port.</string>
+    <string name="diagnosis_bad_option">Invalid QEMU option: check the advanced parameters.</string>
+    <string name="diagnosis_permission">Permission denied: the VM cannot read a file or socket.</string>
+    <string name="diagnosis_environment">QEMU or proot is missing or broken: run the setup wizard again.</string>
+    <string name="diagnosis_image_corrupt">Disk image is damaged: restore a backup or create a new disk.</string>
+    <string name="diagnosis_snapshot">Snapshot problem: the saved state is missing or was made with other settings.</string>
+    <string name="diagnosis_tpm">TPM problem: swtpm is not running or its socket is missing.</string>
+    <string name="diagnosis_display">Display failed: switch the VM UI to VNC or fix the X11/SDL settings.</string>
+    <string name="diagnosis_cpu_model">Unknown CPU model: pick another CPU in the board settings.</string>
+    <string name="diagnosis_image_locked">Disk image is in use by another process: close the other VM first.</string>
+    <string name="diagnosis_storage">Not enough free storage for the disk or the snapshot.</string>
+    <string name="diagnosis_unknown">QEMU stopped with an unexpected error: see the log for details.</string>
 </resources>

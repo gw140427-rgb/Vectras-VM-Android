@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat;
 
 import com.vectras.vm.crashtracker.CrashTrackerUtils;
 import com.vectras.vm.main.core.MainStartVM;
+import com.vectras.vm.manager.QemuDiagnostics;
 import com.vectras.vm.manager.VmServiceManager;
 import com.vectras.vm.settings.SettingsData;
 import com.vectras.vm.utils.ClipboardUltils;
@@ -146,7 +147,11 @@ public class MainService extends Service {
 
                             String finalLog = log.contains(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) ? log.substring(0, log.lastIndexOf(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) - 1) : log;
 
-                            DialogUtils.twoDialog(commandContext, vmName, finalLog, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.stack_24px, true,
+                            // One line cause first, then the raw log for anyone who wants the details.
+                            String diagnosis = QemuDiagnostics.summarize(commandContext, log, status);
+                            String message = diagnosis.isEmpty() ? finalLog : diagnosis + "\n\n" + finalLog;
+
+                            DialogUtils.twoDialog(commandContext, vmName, message, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.stack_24px, true,
                                     () -> ClipboardUltils.copyToClipboard(commandContext, log), null, null);
                         }
                     });
@@ -156,6 +161,10 @@ public class MainService extends Service {
             @Override
             public void onError(String command, Exception exception) {
                 String message = exception.getMessage() != null ? exception.getMessage() : exception.toString();
+
+                // A one line cause helps more than the raw exception text.
+                String diagnosis = QemuDiagnostics.summarize(commandContext, message, 1);
+                if (!diagnosis.isEmpty()) message = diagnosis + "\n\n" + message;
 
                 new Handler(Looper.getMainLooper()).post(() -> {
                     VMManager.isQemuStopedWithError = true;

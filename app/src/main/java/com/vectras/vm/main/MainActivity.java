@@ -54,6 +54,7 @@ import com.vectras.vm.adapter.LogsAdapter;
 import com.vectras.vm.main.core.CallbackInterface;
 import com.vectras.vm.main.core.DisplaySystem;
 import com.vectras.vm.main.core.PendingCommand;
+import com.vectras.vm.manager.AutoStartManager;
 import com.vectras.vm.main.monitor.SystemMonitorFragment;
 import com.vectras.vm.main.vms.VmsFragment;
 import com.vectras.vm.logger.VectrasStatus;
@@ -335,6 +336,10 @@ public class MainActivity extends AppCompatActivity {
         }
 
         new Handler(Looper.getMainLooper()).post(() -> DisplaySystem.startTermuxX11(this));
+
+        // Boots the VM the user marked as the automatic one. The manager guarantees a single
+        // attempt per process, so a resume after a VM screen does not start it again.
+        AutoStartManager.maybeAutoStart(this);
     }
 
     private void restoreCurrentFragment() {

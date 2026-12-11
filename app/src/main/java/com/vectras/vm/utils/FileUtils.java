@@ -446,7 +446,14 @@ public class FileUtils {
     }
 
     public static boolean isFileExists(String filePath) {
-        File file = new File(filePath.replaceAll("\n", ""));
+        // A null path comes from an old VM config or an empty field; it is "not existing", not a
+        // crash. This method is called from almost every screen.
+        if (filePath == null) return false;
+
+        String path = filePath.replaceAll("\n", "");
+        if (path.isEmpty()) return false;
+
+        File file = new File(path);
         return file.exists();
     }
 

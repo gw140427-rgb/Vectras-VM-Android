@@ -97,6 +97,18 @@ public class DataMainRoms {
 
     public boolean isUseDefaultBios = true;
 
+    // TPM 2.0 through swtpm. Only used when the build actually contains the binary.
+    public boolean tpm;
+
+    // Name of a qcow2 internal snapshot to load at boot (-loadvm). Empty means a normal boot.
+    public String bootSnapshot = "";
+
+    // Per VM power features
+
+    public boolean sshForward;
+
+    public int sshPort;
+
     // Acceleration
 
     public int accel;

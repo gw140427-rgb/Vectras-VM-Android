@@ -14,6 +14,9 @@ import com.vectras.vm.manager.BatteryEmulatorManager;
 import com.vectras.vm.manager.FirmwareManager;
 import com.vectras.vm.manager.ParamManager;
 import com.vectras.vm.manager.QemuManager;
+import com.vectras.vm.manager.SnapshotManager;
+import com.vectras.vm.manager.SshManager;
+import com.vectras.vm.manager.TpmManager;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.manager.WifiCardEmulatorManager;
 import com.vectras.vm.settings.ItemSettingsSelector;
@@ -153,7 +156,14 @@ public class StartVM {
         if (!network.isEmpty()) {
             String netDevId = "netdev" + System.currentTimeMillis();
 
-            networkParams = " -device " + network + ",netdev=" + netDevId + " -netdev user,id=" + netDevId;
+            String netDevParams = "user,id=" + netDevId;
+            if (vmData.sshForward) {
+                // One tap SSH: forward a host port to the guest SSH server. The port is moved
+                // forward when another app already listens on it, so the boot never fails for it.
+                netDevParams += ",hostfwd=tcp:127.0.0.1:" + SshManager.resolvePort(vmData.sshPort) + "-:22";
+            }
+
+            networkParams = " -device " + network + ",netdev=" + netDevId + " -netdev " + netDevParams;
         }
 
         String soundParams = "";
@@ -357,6 +367,18 @@ public class StartVM {
             }
 
             params.add(bios);
+
+            // TPM 2.0. The option is only usable when swtpm is part of the build; TpmManager
+            // answers false otherwise and no argument is produced.
+            if (vmConfigs.tpm && TpmManager.isAvailable(activity)) {
+                params.add(TpmManager.getQemuArgs(activity, vmConfigs.vmID));
+            }
+
+            // Boot straight from a saved state (fast boot). The snapshot lives inside the qcow2.
+            if (SnapshotManager.isBootSnapshotSet(vmConfigs)) {
+                params.add("-loadvm");
+                params.add(SnapshotManager.normalizeTag(vmConfigs.bootSnapshot));
+            }
         }
 
         params.add(finalextra);
