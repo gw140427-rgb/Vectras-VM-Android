@@ -166,6 +166,9 @@ public class MainService extends Service {
                 String diagnosis = QemuDiagnostics.summarize(commandContext, message, 1);
                 if (!diagnosis.isEmpty()) message = diagnosis + "\n\n" + message;
 
+                // The dialog callbacks below capture this value, so it has to be final.
+                final String finalMessage = message;
+
                 new Handler(Looper.getMainLooper()).post(() -> {
                     VMManager.isQemuStopedWithError = true;
                     MainStartVM.dismissDialog();
@@ -180,13 +183,13 @@ public class MainService extends Service {
 
                     Activity activity = (Activity) commandContext;
 
-                    if (message.contains("android.content.Context.getFilesDir()")) {
+                    if (finalMessage.contains("android.content.Context.getFilesDir()")) {
                         CrashTrackerUtils.showCoreFeatureErrorDialog(activity, exception);
                         return;
                     }
 
-                    DialogUtils.twoDialog(commandContext, activity.getString(R.string.something_went_wrong), message, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.round_terminal_24, true,
-                            () -> ClipboardUltils.copyToClipboard(commandContext, message), null, null);
+                    DialogUtils.twoDialog(commandContext, activity.getString(R.string.something_went_wrong), finalMessage, commandContext.getString(R.string.copy), commandContext.getString(R.string.close), true, R.drawable.round_terminal_24, true,
+                            () -> ClipboardUltils.copyToClipboard(commandContext, finalMessage), null, null);
                 });
             }
         });

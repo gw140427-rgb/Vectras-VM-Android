@@ -238,7 +238,7 @@ public class VmPowerFeatures {
             DialogUtils.oneDialog(activity,
                     activity.getString(R.string.qemu_diagnosis),
                     activity.getString(R.string.qemu_diagnosis_no_log),
-                    R.drawable.round_terminal_24px);
+                    R.drawable.round_terminal_24);
             return;
         }
 
@@ -250,7 +250,7 @@ public class VmPowerFeatures {
                 activity.getString(R.string.copy),
                 activity.getString(R.string.close),
                 true,
-                R.drawable.round_terminal_24px,
+                R.drawable.round_terminal_24,
                 true,
                 () -> com.vectras.vm.utils.ClipboardUltils.copyToClipboard(activity, summary),
                 null,
