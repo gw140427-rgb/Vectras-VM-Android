@@ -22,6 +22,7 @@ import com.vectras.vm.crashtracker.CrashTrackerUtils;
 import com.vectras.vm.logger.VectrasStatus;
 import com.vectras.vm.main.vms.DataMainRoms;
 import com.vectras.vm.manager.QmpSender;
+import com.vectras.vm.manager.TpmManager;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.manager.VmAudioManager;
 import com.vectras.vm.settings.ExternalVNCSettingsActivity;
@@ -105,6 +106,12 @@ public class MainStartVM {
                         activity.runOnUiThread(() -> CrashTrackerUtils.showCoreFeatureErrorDialog(activity, e));
                     return;
                 }
+            }
+
+            // TPM 2.0: start swtpm before QEMU so the chardev socket exists. TpmManager is a
+            // no-op in builds without the binary, and StartVM does not add the TPM arguments then.
+            if (vmConfig.tpm && TpmManager.isAvailable(activity)) {
+                TpmManager.prepare(activity, vmConfig.vmID);
             }
 
             String env = StartVM.env(activity, vmConfig);

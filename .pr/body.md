@@ -2,7 +2,7 @@
 
 NeoVM에 요청한 **4가지 파워 기능 + 부팅 확장(UEFI/부트 순서/TPM) + 가상 CPU 모델 확장 + 번역 + 소리·디스크 버그 수정**을 담았습니다. `master`(`58f4acf`)에서 `feat/neovm-power-features` 브랜치로 작업했고, 머지는 하지 않았습니다.
 
-빌드: **GitHub Actions `Build NeoVM Debug APK` 성공** — [run 48741381212](https://github.com/gw140427-rgb/Vectras-VM-Android/actions/runs/48741381212) (`f53ffa5`), 아티팩트 `neovm-debug-apk`(41.2MB) [다운로드](https://api.github.com/repos/gw140427-rgb/Vectras-VM-Android/actions/artifacts/16500020227/zip)
+빌드: **GitHub Actions `Build NeoVM Debug APK` 성공** — [run 48741854838](https://github.com/gw140427-rgb/Vectras-VM-Android/actions/runs/48741854838) (`8024dfa`, PR head), 아티팩트 `neovm-debug-apk`(41.2MB, artifact id 16498927438) [다운로드](https://api.github.com/repos/gw140427-rgb/Vectras-VM-Android/actions/artifacts/16498927438/zip)
 
 ## 1. ⚡ 빠른 스냅샷 (켜둔 상태 저장 · 즉시 부팅)
 
