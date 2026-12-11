@@ -29,6 +29,7 @@ import com.vectras.qemu.MainSettingsManager;
 import com.vectras.vm.AppConfig;
 import com.vectras.vm.R;
 import com.vectras.vm.creator.configs.ListManager;
+import com.vectras.vm.creator.configs.VmPresets;
 import com.vectras.vm.creator.editor.AccelerationConfigsDialog;
 import com.vectras.vm.creator.editor.AdvancedConfigsDialog;
 import com.vectras.vm.creator.editor.BoardConfigsDialog;
@@ -59,6 +60,7 @@ import com.vectras.vm.utils.IntentUtils;
 import com.vectras.vm.utils.JSONUtils;
 import com.vectras.vm.utils.ProgressDialog;
 import com.vectras.vm.utils.UIUtils;
+import com.vectras.vm.utils.UniversalPickerDialog;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -200,6 +202,18 @@ public class VMCreatorActivity extends AppCompatActivity {
 
         binding.lineardisclaimer.setOnClickListener(v -> DialogUtils.oneDialog(this, getResources().getString(R.string.dont_miss_out), getResources().getString(R.string.disclaimer_when_using_rom), getResources().getString(R.string.i_agree), true, R.drawable.verified_user_24px, true, null, null));
 
+        binding.lnPreset.setOnClickListener(v -> {
+            save();
+
+            UniversalPickerDialog.show(this, VmPresets.list(this), 0, (position, name, value) -> {
+                if (!VmPresets.apply(this, current, value)) return;
+
+                loadConfig(current);
+                checkCreateCommandConfig();
+
+                Toast.makeText(this, getString(R.string.preset_applied, name), Toast.LENGTH_SHORT).show();
+            }, getString(R.string.os_presets));
+        });
         binding.lnBoard.setOnClickListener(v -> {
             save();
 
@@ -563,7 +577,7 @@ public class VMCreatorActivity extends AppCompatActivity {
 
         switch (currentArch) {
             case MainSettingsManager.X86_64_ARCH ->
-                    current.cores = Math.min(1, VMCreatorSelector.getCpuCorePosition(new CpuHelper().getCpuCores() - 1));
+                    current.cores = VMCreatorSelector.getCpuCorePosition(currentArch, Math.max(1, new CpuHelper().getCpuCores() - 1));
             case MainSettingsManager.ARM64_ARCH -> {
                 current.cores = Math.min(2, VMCreatorSelector.getCpuCorePosition(new CpuHelper().getCpuCores() - 1));
                 current.nvirt = true;

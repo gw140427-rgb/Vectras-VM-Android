@@ -31,12 +31,35 @@ public class StreamAudio {
     }
 
     public void stop() {
-        if (audioTrack != null) audioTrack.stop();
         isPlay = false;
+
+        AudioTrack track = audioTrack;
+        audioTrack = null;
+
+        if (track == null) return;
+
+        try {
+            // stop() throws IllegalStateException when the track was never started (the file was
+            // still missing, or the player failed), which used to crash the VM screen.
+            if (track.getState() == AudioTrack.STATE_INITIALIZED) track.stop();
+        } catch (Exception e) {
+            Log.d(TAG, "stop: " + e.getMessage());
+        }
+
+        try {
+            track.release();
+        } catch (Exception e) {
+            Log.d(TAG, "release: " + e.getMessage());
+        }
     }
 
     public void play() {
-        if (!filePath.isEmpty()) streamFromFile();
+        if (filePath == null || filePath.isEmpty()) return;
+        if (context == null) {
+            Log.d(TAG, "play: no context, audio stays off.");
+            return;
+        }
+        streamFromFile();
     }
 
     public void setFile(String path) {
@@ -114,26 +137,41 @@ public class StreamAudio {
                 return;
             }
 
-            audioTrack = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build())
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .build())
-                    .setBufferSizeInBytes(minBuf * 4)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build();
+            AudioTrack track;
 
-            audioTrack.setVolume(nextPlayVolume < 0 ? volume : nextPlayVolume);
+            try {
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build())
+                        .setBufferSizeInBytes(minBuf * 4)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build();
+            } catch (Exception e) {
+                // A device can refuse a new AudioTrack (no output, too many tracks); keep quiet
+                // instead of crashing the VM screen.
+                Log.e(TAG, "Failed to create AudioTrack: " + e.getMessage());
+                isPlay = false;
+                return;
+            }
 
-            nextPlayVolume = -1;
+            audioTrack = track;
 
-            applyEffect(audioTrack);
-
-            audioTrack.play();
+            try {
+                track.setVolume(nextPlayVolume < 0 ? volume : nextPlayVolume);
+                nextPlayVolume = -1;
+                applyEffect(track);
+                track.play();
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to start playback: " + e.getMessage());
+                stop();
+                return;
+            }
 
             if (cross != null && !cross.isDestroyed && cross.isPlaying()) cross.stop();
 
@@ -150,7 +188,7 @@ public class StreamAudio {
                         raf.seek(lastPos);
                         int bytesRead = raf.read(buffer);
                         if (bytesRead > 0) {
-                            audioTrack.write(buffer, 0, bytesRead);
+                            track.write(buffer, 0, bytesRead);
                             lastPos += bytesRead;
                         }
                     } else {
@@ -160,6 +198,10 @@ public class StreamAudio {
             } catch (Exception e) {
                 isPlay = false;
                 Log.e(TAG, e.getMessage());
+            } finally {
+                // Release the track on every exit path; a released track is silent, a leaked one
+                // keeps the audio device busy for the next VM.
+                stop();
             }
 
             if (cross != null && !cross.isDestroyed && !cross.isPlaying()) cross.play();
@@ -169,7 +211,11 @@ public class StreamAudio {
     float[] currentdBData = new float[5];
 
     public void applyEffect(AudioTrack audioTrack) {
-        if (soundEffect != null && soundEffect.equalizer.getNumberOfBands() < 2) return;
+        if (audioTrack == null || context == null) return;
+        // The Equalizer can be missing on a device without the effect, and it can be released
+        // between two calls; reading through it crashed the playback thread.
+        if (soundEffect != null && (soundEffect.equalizer == null || soundEffect.equalizer.getNumberOfBands() < 2))
+            return;
 
         AudioSettingsData audioSettingsData = new AudioSettingsData(context);
 
@@ -178,10 +224,16 @@ public class StreamAudio {
             return;
         }
 
-        if (soundEffect == null || soundEffect.session != audioTrack.getAudioSessionId())
-            soundEffect = new SoundEffect(context, audioTrack.getAudioSessionId());
+        try {
+            if (soundEffect == null || soundEffect.session != audioTrack.getAudioSessionId())
+                soundEffect = new SoundEffect(context, audioTrack.getAudioSessionId());
+        } catch (Exception e) {
+            Log.d(TAG, "applyEffect: equalizer is not available: " + e.getMessage());
+            releaseSoundEffect();
+            return;
+        }
 
-        if (soundEffect.equalizer.getNumberOfBands() < 2) return;
+        if (soundEffect.equalizer == null || soundEffect.equalizer.getNumberOfBands() < 2) return;
 
         float[] dBData = new float[5];
 

@@ -131,6 +131,24 @@ public class ExportRomActivity extends AppCompatActivity {
     }
 
     @SuppressLint("SetTextI18n")
+    /** File name of a disk or icon path. Works for plain paths and for content style values. */
+    private String fileNameOf(String path) {
+        if (path == null || path.trim().isEmpty()) return "";
+
+        try {
+            String parsed = Uri.parse(path).getPath();
+            if (parsed != null && !parsed.isEmpty()) return new File(parsed).getName();
+        } catch (Exception ignored) {
+            // Fall back to the raw value below.
+        }
+
+        try {
+            return new File(path).getName();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private void startCreate(Uri uri) {
         /*String cvbiFolder = Objects.requireNonNull(getExternalCacheDir()).getAbsolutePath() + "/cvbi/";
         File vDir = new File(cvbiFolder);
@@ -155,7 +173,7 @@ public class ExportRomActivity extends AppCompatActivity {
         vmConfigMap.put("title", current.itemName);
 
         if (FileUtils.isFileExists(current.itemIcon)) {
-            vmConfigMap.put("icon", new File(Objects.requireNonNull(Uri.parse(current.itemIcon).getPath())).getName());
+            vmConfigMap.put("icon", fileNameOf(current.itemIcon));
         } else {
             vmConfigMap.put("icon", current.itemIcon);
         }
@@ -177,35 +195,35 @@ public class ExportRomActivity extends AppCompatActivity {
         boolean isUsingDiskInQemuExtraParams = VMManager.isHaveADisk(current.itemExtra);
 
         if (FileUtils.isFileExists(current.itemPath)) {
-            vmConfigMap.put("drive", new File(Objects.requireNonNull(Uri.parse(current.itemPath).getPath())).getName());
+            vmConfigMap.put("drive", fileNameOf(current.itemPath));
         } else {
             vmConfigMap.put("drive", isUsingDiskInQemuExtraParams ? "" : VMManager.quickScanDiskFileInFolder(getRomPath));
         }
 
         if (FileUtils.isFileExists(current.hd1)) {
-            vmConfigMap.put("hd1", new File(Objects.requireNonNull(Uri.parse(current.hd1).getPath())).getName());
+            vmConfigMap.put("hd1", fileNameOf(current.hd1));
         }
 
         if (FileUtils.isFileExists(current.imgCdrom)) {
-            vmConfigMap.put("cdrom", new File(Objects.requireNonNull(Uri.parse(current.imgCdrom).getPath())).getName());
+            vmConfigMap.put("cdrom", fileNameOf(current.imgCdrom));
         } else {
             vmConfigMap.put("cdrom", isUsingDiskInQemuExtraParams || FileUtils.isFileExists(Objects.requireNonNull(vmConfigMap.get("drive")).toString()) ? "" : VMManager.quickScanISOFileInFolder(getRomPath));
         }
 
         if (FileUtils.isFileExists(current.cdrom1)) {
-            vmConfigMap.put("cdrom1", new File(Objects.requireNonNull(Uri.parse(current.cdrom1).getPath())).getName());
+            vmConfigMap.put("cdrom1", fileNameOf(current.cdrom1));
         } else {
             vmConfigMap.put("cdrom1", isUsingDiskInQemuExtraParams || FileUtils.isFileExists(Objects.requireNonNull(vmConfigMap.get("drive")).toString()) ? "" : VMManager.quickScanISOFileInFolder(getRomPath));
         }
 
         if (FileUtils.isFileExists(current.fda)) {
-            vmConfigMap.put("fda", new File(Objects.requireNonNull(Uri.parse(current.fda).getPath())).getName());
+            vmConfigMap.put("fda", fileNameOf(current.fda));
         } else {
             vmConfigMap.put("fda", "");
         }
 
         if (FileUtils.isFileExists(current.fdb)) {
-            vmConfigMap.put("fdb", new File(Objects.requireNonNull(Uri.parse(current.fdb).getPath())).getName());
+            vmConfigMap.put("fdb", fileNameOf(current.fdb));
         } else {
             vmConfigMap.put("fdb", "");
         }
@@ -226,6 +244,12 @@ public class ExportRomActivity extends AppCompatActivity {
 
         vmConfigMap.put("isUseUefi", current.isUseUefi);
         vmConfigMap.put("isUseDefaultBios", current.isUseDefaultBios);
+
+        // Power features travel with the exported ROM.
+        vmConfigMap.put("tpm", current.tpm);
+        vmConfigMap.put("bootSnapshot", current.bootSnapshot);
+        vmConfigMap.put("sshForward", current.sshForward);
+        vmConfigMap.put("sshPort", current.sshPort);
 
         vmConfigMap.put("accel", current.accel);
 

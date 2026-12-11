@@ -189,6 +189,24 @@ public class VmControllerDialog extends DialogFragment {
                     dismiss();
                 });
 
+                binding.lnSnapshot.setOnClickListener(v -> {
+                    DataMainRoms vmConfig = VMManager.getVMConfigById(Config.vmID);
+                    if (vmConfig != null) VmPowerFeatures.showSnapshotDialog(requireActivity(), vmConfig);
+                    dismiss();
+                });
+
+                binding.lnSsh.setOnClickListener(v -> {
+                    DataMainRoms vmConfig = VMManager.getVMConfigById(Config.vmID);
+                    if (vmConfig != null) VmPowerFeatures.showSshDialog(requireActivity(), vmConfig);
+                    dismiss();
+                });
+
+                binding.lnDiagnosis.setOnClickListener(v -> {
+                    DataMainRoms vmConfig = VMManager.getVMConfigById(Config.vmID);
+                    if (vmConfig != null) VmPowerFeatures.showDiagnosisDialog(requireActivity(), vmConfig);
+                    dismiss();
+                });
+
                 binding.lnFolderSharingServer.setOnClickListener(v -> {
                     HostSharedFolder.start(requireActivity());
                     dismiss();

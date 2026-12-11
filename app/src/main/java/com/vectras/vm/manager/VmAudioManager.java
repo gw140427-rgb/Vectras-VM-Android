@@ -13,13 +13,21 @@ public class VmAudioManager {
     public static String currentVmId = "";
 
     public static void stream(String vmID) {
+        if (vmID == null || vmID.isEmpty() || VectrasApp.getContext() == null) return;
+
         if (currentVmId.equals(vmID) && streamAudio.isPlaying()) return;
 
         currentVmId = vmID;
 
         if (streamAudio.isPlaying()) streamAudio.stop();
 
-        streamAudio.setFile(VmFileManager.findAudioRaw(VectrasApp.getContext(), vmID));
+        String audioFile = VmFileManager.findAudioRaw(VectrasApp.getContext(), vmID);
+        if (audioFile == null || audioFile.isEmpty()) {
+            Log.d(TAG, "stream: no audio file for " + vmID);
+            return;
+        }
+
+        streamAudio.setFile(audioFile);
         streamAudio.play();
 
         new Thread(() -> {
@@ -33,7 +41,12 @@ public class VmAudioManager {
     }
 
     public static void set(String vmID) {
+        if (vmID == null || vmID.isEmpty() || VectrasApp.getContext() == null) return;
+
         currentVmId = vmID;
-        streamAudio.setFile(VmFileManager.findAudioRaw(VectrasApp.getContext(), currentVmId));
+        String audioFile = VmFileManager.findAudioRaw(VectrasApp.getContext(), currentVmId);
+        if (audioFile == null || audioFile.isEmpty()) return;
+
+        streamAudio.setFile(audioFile);
     }
 }

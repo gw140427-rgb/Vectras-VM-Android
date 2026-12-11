@@ -28,6 +28,7 @@ import com.vectras.vm.manager.FirmwareManager;
 import com.vectras.vm.manager.VmAudioManager;
 import com.vectras.vm.manager.VmControllerDialog;
 import com.vectras.vm.manager.VmFileManager;
+import com.vectras.vm.manager.VmPowerFeatures;
 import com.vectras.vm.settings.Minitools;
 import com.vectras.vm.utils.DialogUtils;
 import com.vectras.vm.utils.FileUtils;
@@ -148,6 +149,21 @@ public class RomOptionsDialog {
             } else {
                 v.findViewById(R.id.ln_reset_uefi_bios).setVisibility(GONE);
             }
+
+            v.findViewById(R.id.ln_snapshot).setOnClickListener(v8 -> {
+                VmPowerFeatures.showSnapshotDialog(activity, vmConfig);
+                bottomSheetDialog.cancel();
+            });
+
+            v.findViewById(R.id.ln_autostart).setOnClickListener(v9 -> {
+                VmPowerFeatures.showAutoStartDialog(activity, vmConfig);
+                bottomSheetDialog.cancel();
+            });
+
+            v.findViewById(R.id.ln_ssh).setOnClickListener(v10 -> {
+                VmPowerFeatures.showSshDialog(activity, vmConfig);
+                bottomSheetDialog.cancel();
+            });
 
             v.findViewById(R.id.ln_show_in_folder).setOnClickListener(v6 -> {
                 if (MainSettingsManager.getBuiltInFilePicker(activity)) {

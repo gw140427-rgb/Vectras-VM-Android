@@ -288,8 +288,12 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         } else {
             utils.showProgressDialog(getString(R.string.just_a_moment));
 
+            // Read the context before leaving the main thread: the sheet can be dismissed while
+            // the path is resolved, and requireContext() would then throw off the main thread.
+            android.content.Context appContext = requireContext().getApplicationContext();
+
             new Thread(() -> {
-                String path = FileUtils.getPath(requireContext(), _content_describer);
+                String path = FileUtils.getPath(appContext, _content_describer);
 
                 if (!isAdded()) return;
 

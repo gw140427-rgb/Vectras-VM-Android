@@ -32,6 +32,27 @@ public class VMCreatorSelector {
         return core - 1;
     }
 
+    /**
+     * Position of the closest core count in the picker for this architecture. Used by the creator
+     * defaults, where the old fixed table stopped working once the picker grew past 8 cores.
+     */
+    public static int getCpuCorePosition(String arch, int core) {
+        ArrayList<HashMap<String, Object>> list = ListManager.cores(arch);
+        int position = 0;
+
+        for (int i = 0; i < list.size(); i++) {
+            try {
+                int value = Integer.parseInt(String.valueOf(list.get(i).get("value")));
+                position = i;
+                if (value >= core) return i;
+            } catch (NumberFormatException ignored) {
+                // Ignore a malformed entry instead of failing to open the creator.
+            }
+        }
+
+        return position;
+    }
+
     public static HashMap<String, Object> getCpuCore(String arch, int position) {
         ArrayList<HashMap<String, Object>> list = ListManager.cores(arch);
         return list.get(position < 0 ? 0 : Math.min(position, list.size() - 1));

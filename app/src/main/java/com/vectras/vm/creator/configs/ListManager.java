@@ -13,6 +13,8 @@ import java.util.HashMap;
 
 public class ListManager {
     public static String NONE_VALUE = "-1";
+    /** Upper bound for the core picker. 16 is far beyond any current phone core count. */
+    public static final int MAX_CORES = 16;
 
     public static ArrayList<HashMap<String, Object>> bootFrom(Context context) {
         ArrayList<HashMap<String, Object>> list = new ArrayList<>();
@@ -21,6 +23,9 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.cdrom), "d");
         UniversalPickerDialog.putToList(list, context.getString(R.string.floppy_disk), "a");
         UniversalPickerDialog.putToList(list, context.getString(R.string.network), "n");
+        // Explicit boot orders: QEMU tries the letters from left to right.
+        UniversalPickerDialog.putToList(list, context.getString(R.string.boot_order_disk_first), "cd");
+        UniversalPickerDialog.putToList(list, context.getString(R.string.boot_order_cdrom_first), "dc");
         return list;
     }
 
@@ -75,6 +80,14 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.amd_opteron_g1), "Opteron_G1");
         UniversalPickerDialog.putToList(list, context.getString(R.string.amd_athlon), "athlon");
         UniversalPickerDialog.putToList(list, context.getString(R.string.hygon_dhyana), "Dhyana");
+        // Additional TCG models. QEMU answers with "unable to find CPU model" when a model is not
+        // in the build, so these are kept next to each other at the end of the list.
+        UniversalPickerDialog.putToList(list, "Icelake-Client", "Icelake-Client");
+        UniversalPickerDialog.putToList(list, "Icelake-Server", "Icelake-Server");
+        UniversalPickerDialog.putToList(list, "SapphireRapids", "SapphireRapids");
+        UniversalPickerDialog.putToList(list, "GraniteRapids", "GraniteRapids");
+        UniversalPickerDialog.putToList(list, "EPYC-Genoa", "EPYC-Genoa");
+        UniversalPickerDialog.putToList(list, "EPYC-Milan", "EPYC-Milan");
         return list;
     }
 
@@ -102,6 +115,14 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.cortex_r52), "cortex-r52");
         UniversalPickerDialog.putToList(list, context.getString(R.string.cortex_r5f), "cortex-r5f");
         UniversalPickerDialog.putToList(list, context.getString(R.string.cortex_r5), "cortex-r5");
+        // Newer cores that current QEMU releases know. Older releases reject an unknown model, so
+        // the safe defaults stay at the top of the list.
+        UniversalPickerDialog.putToList(list, "Neoverse N1", "neoverse-n1");
+        UniversalPickerDialog.putToList(list, "Neoverse N2", "neoverse-n2");
+        UniversalPickerDialog.putToList(list, "Neoverse V1", "neoverse-v1");
+        UniversalPickerDialog.putToList(list, "Cortex-A78", "cortex-a78");
+        UniversalPickerDialog.putToList(list, "Cortex-A710", "cortex-a710");
+        UniversalPickerDialog.putToList(list, "Cortex-X1", "cortex-x1");
         return list;
     }
 
@@ -128,10 +149,18 @@ public class ListManager {
             CpuHelper cpuHelper = new CpuHelper();
             int cores = cpuHelper.getCpuCores();
             int addedCore = 1;
-            while (addedCore < cores + 1 && addedCore <= 8) {
+            // The old limit of 8 kept big devices from using what they have; the start path still
+            // clamps cores to the available threads, so a too large value cannot break a boot.
+            while (addedCore < cores + 1 && addedCore <= MAX_CORES) {
                 if (addedCore == 1 || addedCore % 2 == 0)
                     UniversalPickerDialog.putToList(list, String.valueOf(addedCore), String.valueOf(addedCore));
                 addedCore++;
+            }
+
+            // Always offer the full core count, even when it is odd or above the loop limit.
+            if (cores > 0 && cores <= MAX_CORES
+                    && !list.get(list.size() - 1).get("value").equals(String.valueOf(cores))) {
+                UniversalPickerDialog.putToList(list, String.valueOf(cores), String.valueOf(cores));
             }
         }
 
@@ -252,6 +281,19 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, 7680);
         UniversalPickerDialog.putToList(list, 7936);
         UniversalPickerDialog.putToList(list, 8192);
+
+        // High end devices and desktops. The value is just a request: QEMU fails with a clear
+        // "cannot allocate memory" error when the device cannot provide it.
+        for (int value = 8448; value <= 16384; value += 512) {
+            UniversalPickerDialog.putToList(list, value);
+        }
+        for (int value = 17408; value <= 32768; value += 1024) {
+            UniversalPickerDialog.putToList(list, value);
+        }
+        UniversalPickerDialog.putToList(list, 40960);
+        UniversalPickerDialog.putToList(list, 49152);
+        UniversalPickerDialog.putToList(list, 57344);
+        UniversalPickerDialog.putToList(list, 65536);
         return list;
     }
 

@@ -27,6 +27,12 @@ public class PulseAudio {
     public void start() {
         String tmpDir = TermuxService.PREFIX_PATH + "/tmp";
 
+        // The executor is shut down by stop(); a later start() on the same instance would throw
+        // RejectedExecutionException, so it is recreated here.
+        if (executorService == null || executorService.isShutdown()) {
+            executorService = Executors.newSingleThreadExecutor();
+        }
+
         Runnable processRunnable = () -> {
             try {
                 ProcessBuilder processBuilder = new ProcessBuilder(
@@ -40,14 +46,20 @@ public class PulseAudio {
                 processBuilder.redirectErrorStream(true);
                 pulseAudioProcess = processBuilder.start();
 
-                BufferedReader reader = new BufferedReader(new InputStreamReader(pulseAudioProcess.getInputStream()));
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    Log.d(TAG, line);
-                    VectrasStatus.logInfo(TAG + " > " + line);
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(pulseAudioProcess.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        Log.d(TAG, line);
+                        VectrasStatus.logInfo(TAG + " > " + line);
+                    }
                 }
             } catch (IOException e) {
                 Log.e(TAG, "Error starting PulseAudio", e);
+                VectrasStatus.logInfo(TAG + " > " + e.toString());
+            } catch (Exception e) {
+                // A missing prefix or a dead process must not take the caller down.
+                Log.e(TAG, "Unexpected error in PulseAudio", e);
                 VectrasStatus.logInfo(TAG + " > " + e.toString());
             }
         };
@@ -57,21 +69,27 @@ public class PulseAudio {
 
     public void stop() {
         if (pulseAudioProcess != null) {
-            pulseAudioProcess.destroy();
             try {
-                pulseAudioProcess.waitFor();
+                pulseAudioProcess.destroy();
                 Log.d(TAG, "PulseAudio stopped");
                 VectrasStatus.logInfo(TAG + " > PulseAudio stopped");
-            } catch (InterruptedException e) {
+            } catch (Exception e) {
                 Log.e(TAG, "Error stopping PulseAudio", e);
                 VectrasStatus.logInfo(TAG + " > Error stopping PulseAudio: " + e.toString());
+            } finally {
+                pulseAudioProcess = null;
             }
         }
 
         if (processFuture != null) {
             processFuture.cancel(true);
+            processFuture = null;
         }
 
-        executorService.shutdown();
+        // shutdown() used to be called from the UI thread together with waitFor(), which could
+        // block the main thread while pulseaudio ignored SIGTERM.
+        if (executorService != null) {
+            executorService.shutdownNow();
+        }
     }
 }

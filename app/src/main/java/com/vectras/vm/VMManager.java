@@ -28,6 +28,7 @@ import com.vectras.vm.main.MainActivity;
 import com.vectras.vm.main.core.MainStartVM;
 import com.vectras.vm.main.vms.DataMainRoms;
 import com.vectras.vm.manager.QmpSender;
+import com.vectras.vm.manager.TpmManager;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.manager.VmActions;
 import com.vectras.vm.settings.X11DisplaySettingsActivity;
@@ -75,6 +76,27 @@ public class VMManager {
             Log.e(TAG, "getVMConfig: ", e);
             return null;
         }
+    }
+
+    public static DataMainRoms getVMConfigById(String vmId) {
+        if (vmId == null || vmId.isEmpty()) return null;
+
+        try {
+            String content = FileUtils.readAFile(AppConfig.romsdatajson);
+            if (!JSONUtils.isValidFromString(content)) return null;
+
+            ArrayList<DataMainRoms> vmList = new Gson().fromJson(content,
+                    new TypeToken<ArrayList<DataMainRoms>>() {}.getType());
+            if (vmList == null) return null;
+
+            for (DataMainRoms vm : vmList) {
+                if (vm != null && vmId.equals(vm.vmID)) return vm;
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "getVMConfigById: " + e.getMessage());
+        }
+
+        return null;
     }
 
     public static boolean isVMExist(String vmId) {
@@ -890,6 +912,17 @@ public class VMManager {
         return exists;
     }
 
+    /** True when any QEMU process is alive, used before an automatic boot. */
+    public static boolean isAnyVMRunning(Context context) {
+        try {
+            String result = new Terminal2(context).executeOnThisThread("ps -e");
+            return result != null && result.contains("qemu-system-");
+        } catch (Exception e) {
+            Log.d(TAG, "isAnyVMRunning: " + e.getMessage());
+            return false;
+        }
+    }
+
     public static boolean isHaveADisk(String env) {
         return env.contains("-drive ") || env.contains("-hda ") || env.contains("-hdb ") || env.contains("-cdrom ") || env.contains("-fda ") || env.contains("-fdb ");
     }
@@ -935,6 +968,8 @@ public class VMManager {
         if (context == null) return;
 
         new Terminal2(context).executeOnThisThread("pkill -15 -f qemu-system-; sleep 1; pkill -9 -f qemu-system-");
+        // The TPM daemon (when the build has one) outlives QEMU otherwise and keeps its socket busy.
+        TpmManager.stop(context);
     }
 
     public static String startMigrate() {
