@@ -30,7 +30,6 @@ public class Settings2Activity extends AppCompatActivity {
     private void initialize() {
         binding.lnTheme.setOnClickListener(v -> startActivity(new Intent(this, ThemeActivity.class)));
         binding.lnNotification.setOnClickListener(v -> startActivity(new Intent(this, NotificationSettingsActivity.class)));
-        binding.lnSearch.setOnClickListener(v -> startActivity(new Intent(this, SearchSettingsActivity.class)));
         binding.lnFilePicker.setOnClickListener(v -> startActivity(new Intent(this, FilePickerSettingsActivity.class)));
         binding.lnSystem.setOnClickListener(v -> startActivity(new Intent(this, SystemSettingsActivity.class)));
 

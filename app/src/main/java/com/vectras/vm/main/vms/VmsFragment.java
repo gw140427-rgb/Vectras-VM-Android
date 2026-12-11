@@ -47,11 +47,6 @@ public class VmsFragment extends Fragment implements CallbackInterface.HomeCallT
     private int spanCount = 0;
     ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    public static VmsCallToHomeListener vmsCallToHomeListener;
-    public interface VmsCallToHomeListener {
-        void openRomStore();
-    }
-
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -86,8 +81,6 @@ public class VmsFragment extends Fragment implements CallbackInterface.HomeCallT
         if (!isAdded()) return;
         vmsHomeAdapter = new VmsHomeAdapter(requireActivity(), data);
         binding.rvRomlist.setAdapter(vmsHomeAdapter);
-
-        binding.bnRomstore.setOnClickListener(v -> vmsCallToHomeListener.openRomStore());
 
         binding.bnRepair.setOnClickListener(V -> {
             VMManager.startFixRomsDataJson();
