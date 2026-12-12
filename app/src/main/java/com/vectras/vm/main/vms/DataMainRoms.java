@@ -121,8 +121,31 @@ public class DataMainRoms {
     )
     public String itemExtra = "";
 
-    // Deprecated
+    // Id of the OS preset last applied in the creator (see VmPresets). Empty means none.
+    public String preset = "";
 
+    // Deprecated
     @Deprecated
     public int qmpPort;
+
+    /**
+     * Gson writes an explicit JSON null over the "" field defaults, so a config read from disk can
+     * carry null strings and crash the first isEmpty()/contains() call. Call this right after
+     * deserializing (and before touching string fields of a config from any other source).
+     */
+    public void normalizeStrings() {
+        if (vmID == null) vmID = "";
+        if (itemArch == null) itemArch = "";
+        if (itemIcon == null) itemIcon = "";
+        if (itemName == null) itemName = "";
+        if (itemPath == null) itemPath = "";
+        if (hd1 == null) hd1 = "";
+        if (imgCdrom == null) imgCdrom = "";
+        if (cdrom1 == null) cdrom1 = "";
+        if (fda == null) fda = "";
+        if (fdb == null) fdb = "";
+        if (bootSnapshot == null) bootSnapshot = "";
+        if (itemExtra == null) itemExtra = "";
+        if (preset == null) preset = "";
+    }
 }

@@ -44,7 +44,46 @@ public class CreatorUtils {
     }
 
     public String getTempPath(String fileName) {
-        return VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + fileName);
+        return VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + sanitizeFileName(fileName));
+    }
+
+    /**
+     * A display name from a content URI is untrusted: it can contain path separators or ".." and
+     * must never be able to point the temp copy (or the file later moved into the VM folder)
+     * outside its folder. Keep only a plain file name.
+     */
+    public static String sanitizeFileName(String fileName) {
+        if (fileName == null) return String.valueOf(System.currentTimeMillis());
+
+        String name = new File(fileName.replace('\\', '/')).getName();
+        if (name == null) name = "";
+        name = name.replaceAll("[\\u0000-\\u001f\\u007f/:*?\"<>|]", "_").trim();
+
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            return String.valueOf(System.currentTimeMillis());
+        }
+
+        if (name.length() > 180) {
+            int dot = name.lastIndexOf('.');
+            String extension = dot > 0 && name.length() - dot <= 16 ? name.substring(dot) : "";
+            name = name.substring(0, 180 - extension.length()) + extension;
+        }
+
+        return name;
+    }
+
+    /** True only when the canonical path really is inside this VM's own folder. */
+    public boolean isInsideVmFolder(String path) {
+        if (path == null || path.isEmpty() || vmId == null || vmId.isEmpty()) return false;
+
+        try {
+            String folder = new File(VmFileManager.quickGetPath(vmId)).getCanonicalPath();
+            String target = new File(path).getCanonicalPath();
+            return target.startsWith(folder + File.separator);
+        } catch (IOException e) {
+            Log.e(TAG, "isInsideVmFolder: " + path, e);
+            return false;
+        }
     }
 
     public boolean removeTemp() {
@@ -52,14 +91,23 @@ public class CreatorUtils {
     }
 
     public String copyToTemp(Uri uri) throws IOException {
-        String fileName = FileUtils.getFileNameFromUri(activity, uri);
+        return copyToTemp(uri, "file");
+    }
 
-        if (fileName == null || fileName.isEmpty()) {
-            fileName = String.valueOf(System.currentTimeMillis());
-        }
+    /**
+     * Copies into the pending temp folder under a slot-prefixed name, so picking the same file
+     * name for two different slots (disk, cdrom, ...) can no longer overwrite the other slot's
+     * pending copy. Re-picking for the same slot replaces that slot's own copy, as before.
+     * The returned path is where the file lands in the VM folder once creation finishes.
+     */
+    public String copyToTemp(Uri uri, String slot) throws IOException {
+        String fileName = sanitizeFileName(FileUtils.getFileNameFromUri(activity, uri));
+        String safeSlot = sanitizeFileName(slot == null || slot.isEmpty() ? "file" : slot);
+        String uniqueName = safeSlot + "-" + fileName;
 
-        FileUtils.copyFileFromUri(activity, uri, VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + fileName));
-        return VmFileManager.getPath(vmId, fileName);
+        makeTempDirectory();
+        FileUtils.copyFileFromUri(activity, uri, VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + uniqueName));
+        return VmFileManager.getPath(vmId, uniqueName);
     }
 
     public void moveAllFromTemp() {
@@ -77,16 +125,21 @@ public class CreatorUtils {
     }
 
     public void deleteTemp(String fileName) {
-        VmFileManager.removeTemp(activity, vmId, PENDING_FOLDER + fileName);
+        VmFileManager.removeTemp(activity, vmId, PENDING_FOLDER + sanitizeFileName(fileName));
     }
-    
-    
+
+    /**
+     * Marks a file for deletion once creation finishes. Only a file that really lives in this
+     * VM's folder may be marked, under its original path: matching by basename alone used to
+     * mark (and delete the pending temp copy of) an unrelated same-named file.
+     */
     public void markDelete(String path) {
+        if (!isInsideVmFolder(path)) return;
         VmFileManager.markPendingDelete(path);
-        deleteTemp(new File(path).getName());
     }
 
     public void unMarkDelete(String path) {
+        if (!isInsideVmFolder(path)) return;
         VmFileManager.unMarkPendingDelete(path);
     }
 

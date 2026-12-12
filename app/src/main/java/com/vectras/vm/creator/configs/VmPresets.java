@@ -9,6 +9,7 @@ import com.vectras.qemu.MainSettingsManager;
 import com.vectras.vm.R;
 import com.vectras.vm.main.vms.DataMainRoms;
 import com.vectras.vm.utils.CpuHelper;
+import com.vectras.vm.utils.DeviceUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -94,6 +95,18 @@ public class VmPresets {
     public static boolean apply(@NonNull Context context, @NonNull DataMainRoms config, @Nullable String id) {
         if (id == null) return false;
 
+        switch (id) {
+            case LIGHT_CLI, DESKTOP_LINUX, WINDOWS_ARM64, WINDOWS_X86, RECOMMENDED -> {
+                // Known preset, applied below.
+            }
+            default -> {
+                return false;
+            }
+        }
+
+        config.normalizeStrings();
+        resetCommonFields(config);
+
         int deviceCores = Math.max(1, new CpuHelper().getCpuCores());
         int deviceMemory = Math.max(512, getDeviceMemoryMb(context));
 
@@ -111,7 +124,9 @@ public class VmPresets {
                 config.isUseUefi = true;
                 config.isShowBootMenu = false;
                 config.bootFrom = 0;
-                config.tpm = false;
+                config.nvirt = true;
+                config.mouse = 0; // PS/2, no graphical pointer needed.
+                config.keyboard = 0;
                 config.sshForward = true;
             }
             case DESKTOP_LINUX -> {
@@ -127,6 +142,7 @@ public class VmPresets {
                 config.isUseUefi = true;
                 config.isShowBootMenu = true;
                 config.bootFrom = findPosition(context, ListManager.bootFrom(context), "c");
+                config.nvirt = true;
                 config.sshForward = true;
             }
             case WINDOWS_ARM64 -> {
@@ -142,7 +158,10 @@ public class VmPresets {
                 config.isUseUefi = true;
                 config.isShowBootMenu = true;
                 config.bootFrom = findPosition(context, ListManager.bootFrom(context), "d");
-                config.tpm = false; // Stays off unless swtpm is part of the build.
+                config.nvirt = true;
+                // Windows wants TPM 2.0. StartVM only wires it up when the build actually
+                // contains swtpm, so turning it on here is safe before that package lands.
+                config.tpm = true;
             }
             case WINDOWS_X86 -> {
                 config.itemArch = MainSettingsManager.X86_64_ARCH;
@@ -157,13 +176,14 @@ public class VmPresets {
                 config.isUseUefi = true;
                 config.isShowBootMenu = true;
                 config.bootFrom = findPosition(context, ListManager.bootFrom(context), "d");
-                config.tpm = false;
+                config.tpm = true; // Same swtpm availability guard as the ARM64 preset.
             }
             case RECOMMENDED -> {
                 config.cores = positionOfCore(context, config.itemArch.isEmpty()
                         ? MainSettingsManager.getArch(context) : config.itemArch, Math.min(2, deviceCores));
                 config.memory = recommendMemory(deviceMemory);
-                config.threads = 0;
+                config.nvirt = MainSettingsManager.ARM64_ARCH.equals(config.itemArch.isEmpty()
+                        ? MainSettingsManager.getArch(context) : config.itemArch);
                 config.isUseDefaultBios = true;
                 config.isShowBootMenu = true;
             }
@@ -172,10 +192,35 @@ public class VmPresets {
             }
         }
 
-        if (config.itemArch == null || config.itemArch.isEmpty())
+        if (config.itemArch.isEmpty())
             config.itemArch = MainSettingsManager.getArch(context);
 
+        config.preset = id;
+
         return true;
+    }
+
+    /**
+     * Every preset starts from the same values for the fields presets do not all set explicitly,
+     * so switching presets cannot leave stale threads/nvirt/mouse/accel/tpm/ssh/... behind from
+     * the previous one. The preset cases then override what they care about.
+     */
+    private static void resetCommonFields(@NonNull DataMainRoms config) {
+        config.threads = 0;
+        config.nvirt = false;
+        config.mouse = 2; // USB tablet: absolute pointer, what desktop guests expect.
+        config.keyboard = 1; // USB keyboard.
+        config.accel = DeviceUtils.is64bit() ? 2 : 1; // TCG multi-threaded, like setDefault().
+        config.wifi = false;
+        config.battery = false;
+        config.sharedFolder = false;
+        config.bootSnapshot = "";
+        config.sshForward = false;
+        config.sshPort = 0; // 0 lets the start code pick a free port again.
+        config.tpm = false;
+        config.isUseLocalTime = true;
+        config.isUseDefaultBios = true;
+        config.isShowBootMenu = true;
     }
 
     /**

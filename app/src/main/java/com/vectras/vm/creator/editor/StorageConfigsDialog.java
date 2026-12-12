@@ -49,6 +49,7 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
     public void setConfigs(DataMainRoms configs) {
         this.configs = configs;
         if (configs != null) {
+            configs.normalizeStrings();
             vmId = configs.vmID;
             if (isAdded()) utils = new CreatorUtils(requireActivity(), vmId);
         }
@@ -158,13 +159,14 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         if (MainSettingsManager.copyFile(requireActivity())) {
             utils.showProgressDialog(getString(R.string.copying_file));
 
+            int slot = PENDING_SELECT_FILE_MODE;
             executor.execute(() -> {
                 try {
 
-                    String path = utils.copyToTemp(uri);
+                    String path = utils.copyToTemp(uri, "slot" + slot);
 
                     if (isAdded())
-                        requireActivity().runOnUiThread(() -> setDrive(PENDING_SELECT_FILE_MODE, path));
+                        requireActivity().runOnUiThread(() -> setDrive(slot, path));
                 } catch (Exception e) {
                     if (isAdded())
                         requireActivity().runOnUiThread(() -> DialogUtils.oneDialog(requireActivity(),
@@ -245,29 +247,22 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
             if (requireActivity().isFinishing() || requireActivity().isDestroyed()) return;
             utils.showProgressDialog(getString(R.string.copying_file));
 
+            int slot = PENDING_SELECT_FILE_MODE;
             executor.execute(() -> {
                 try {
                     if (!isAdded()) return;
 
-                    String _filename = FileUtils.getFileNameFromUri(requireActivity(), _content_describer);
-                    if (_filename == null || _filename.isEmpty()) {
-                        _filename = String.valueOf(System.currentTimeMillis());
-                    }
-
-                    String path = utils.copyToTemp(_content_describer);
-
-                    String final_filename = _filename;
+                    String path = utils.copyToTemp(_content_describer, "slot" + slot);
 
                     if (!isAdded()) return;
 
                     requireActivity().runOnUiThread(() -> {
-                        if (requireActivity().isFinishing() || requireActivity().isDestroyed()) {
-                            if (!vmId.isEmpty())
-                                FileUtils.delete(new File(VmFileManager.getPath(vmId, final_filename)));
-                            return;
-                        }
+                        // The copy only lives in the pending temp folder; if the screen is gone
+                        // it is cleaned up with the temp folder, never by deleting a same-named
+                        // file from the VM folder.
+                        if (requireActivity().isFinishing() || requireActivity().isDestroyed()) return;
 
-                        setDrive(PENDING_SELECT_FILE_MODE, path);
+                        setDrive(slot, path);
                     });
                 } catch (Exception e) {
                     if (isAdded())
@@ -318,8 +313,10 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         }
     }
 
-    private void onFileChange(String fileName) {
-        utils.markDelete(VmFileManager.getPath(vmId, fileName));
+    private void onFileChange(String oldPath) {
+        // Mark the file under its original path; CreatorUtils refuses anything outside the
+        // VM folder, so an external file is never marked through a same-named VM file.
+        if (oldPath != null && !oldPath.isEmpty()) utils.markDelete(oldPath);
     }
 
     // STORAGE LOGIC CORE
@@ -497,15 +494,22 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
     }
 
     private void setDrive(Integer mode, String path) {
+        setDrive(mode, path, false);
+    }
+
+    private void setDrive(Integer mode, String path, boolean fromLoad) {
         if (!isAdded()) return;
 
-        if (isFileReadyinUse(path)) {
+        if (mode != null) PENDING_SELECT_FILE_MODE = mode;
+
+        // Loading the stored configuration must never be rejected by the duplicate check:
+        // a rejected load left the field empty and the empty value was then saved over the
+        // real path. A rejected pick also must not delete a temp file by basename, which
+        // could be another slot's pending copy.
+        if (!fromLoad && isFileReadyinUse(path)) {
             DialogUtils.oopsDialog(requireActivity(), getString(R.string.vm_creator_this_file_is_already_in_use_content));
-            utils.deleteTemp(new File(path).getName());
             return;
         }
-
-        if (mode != null) PENDING_SELECT_FILE_MODE = mode;
 
         TextInputLayout peddingTextInputLayout = getPeddingStorageInputLayout();
         TextInputEditText peddingTextInputEditText = getPeddingStorageEditText();
@@ -529,7 +533,7 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         }
 
         if (!PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE.isEmpty()) {
-            onFileChange(new File(PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE).getName());
+            onFileChange(PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE);
             PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE = "";
         }
     }
@@ -569,15 +573,34 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
     private boolean isFileReadyinUse(String path) {
         if (path == null || path.trim().isEmpty()) return false;
 
-        String paramCollection = Objects.requireNonNull(binding.drive.getText()).toString();
-        paramCollection += "\n" + Objects.requireNonNull(binding.tieHd1.getText());
-        paramCollection += "\n" + Objects.requireNonNull(binding.cdrom.getText());
-        paramCollection += "\n" + Objects.requireNonNull(binding.tieCdrom1.getText());
-        paramCollection += "\n" + Objects.requireNonNull(binding.tieFda.getText());
-        paramCollection += "\n" + Objects.requireNonNull(binding.tieFdb.getText());
-        paramCollection += "\n" + Objects.requireNonNull(configs.itemExtra);
+        // Exact path equality per slot: a substring match used to reject a different file
+        // whose path merely contains (or is contained in) another slot's path. The slot being
+        // set is skipped so re-picking its own file is allowed.
+        String[] slotPaths = {
+                textOf(binding.drive),
+                textOf(binding.tieHd1),
+                textOf(binding.cdrom),
+                textOf(binding.tieCdrom1),
+                textOf(binding.tieFda),
+                textOf(binding.tieFdb)
+        };
 
-        return paramCollection.contains(path);
+        for (int i = 0; i < slotPaths.length; i++) {
+            if (i != PENDING_SELECT_FILE_MODE && path.equals(slotPaths[i])) return true;
+        }
+
+        if (configs != null) {
+            configs.normalizeStrings();
+            // In the extra QEMU parameters the path only counts when it stands as its own
+            // quoted argument, not as part of a longer path.
+            if (configs.itemExtra.contains("\"" + path + "\"")) return true;
+        }
+
+        return false;
+    }
+
+    private String textOf(TextInputEditText editText) {
+        return editText.getText() == null ? "" : editText.getText().toString();
     }
 
     final int PICK_DRIVE_FILE_MODE = 0;
@@ -602,46 +625,55 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
     }
 
     private void load() {
-        if (configs.itemPath != null && !configs.itemPath.isEmpty()) {
-            setDrive(SELECT_DISK_0_FILE_MODE, (configs.itemPath.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.itemPath));
+        configs.normalizeStrings();
+
+        if (!configs.itemPath.isEmpty()) {
+            setDrive(SELECT_DISK_0_FILE_MODE, (configs.itemPath.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.itemPath), true);
         }
 
-        if (configs.hd1 != null && !configs.hd1.isEmpty()) {
-            setDrive(SELECT_DISK_1_FILE_MODE, (configs.hd1.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.hd1));
+        if (!configs.hd1.isEmpty()) {
+            setDrive(SELECT_DISK_1_FILE_MODE, (configs.hd1.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.hd1), true);
         }
 
         if (MainSettingsManager.getArch(getContext()).equals(MainSettingsManager.ARM64_ARCH)) {
             binding.lnFloppyContainer.setVisibility(View.GONE);
         } else {
-            if (configs.fda != null && !configs.fda.isEmpty()) {
-                setDrive(SELECT_FLOPPY_A_FILE_MODE, (configs.fda.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.fda));
+            if (!configs.fda.isEmpty()) {
+                setDrive(SELECT_FLOPPY_A_FILE_MODE, (configs.fda.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.fda), true);
             }
 
-            if (configs.fdb != null && !configs.fdb.isEmpty()) {
-                setDrive(SELECT_FLOPPY_B_FILE_MODE, (configs.fdb.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.fdb));
+            if (!configs.fdb.isEmpty()) {
+                setDrive(SELECT_FLOPPY_B_FILE_MODE, (configs.fdb.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.fdb), true);
             }
         }
 
-        if (configs.imgCdrom != null && !configs.imgCdrom.isEmpty()) {
-            setDrive(SELECT_CDROM_0_FILE_MODE, (configs.imgCdrom.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.imgCdrom));
+        if (!configs.imgCdrom.isEmpty()) {
+            setDrive(SELECT_CDROM_0_FILE_MODE, (configs.imgCdrom.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.imgCdrom), true);
         }
 
-        if (configs.cdrom1 != null && !configs.cdrom1.isEmpty()) {
-            setDrive(SELECT_CDROM_1_FILE_MODE, (configs.cdrom1.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.cdrom1));
+        if (!configs.cdrom1.isEmpty()) {
+            setDrive(SELECT_CDROM_1_FILE_MODE, (configs.cdrom1.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.cdrom1), true);
         }
 
         binding.svSharedFolder.setChecked(configs.sharedFolder);
     }
 
     private void save() {
-        configs.itemPath = Objects.requireNonNull(binding.drive.getText()).toString();
-        configs.hd1 = Objects.requireNonNull(binding.tieHd1.getText()).toString();
+        if (configs == null || binding == null) return;
 
-        configs.fda = Objects.requireNonNull(binding.tieFda.getText()).toString();
-        configs.fdb = Objects.requireNonNull(binding.tieFdb.getText()).toString();
+        configs.normalizeStrings();
+        configs.itemPath = textOf(binding.drive);
+        configs.hd1 = textOf(binding.tieHd1);
 
-        configs.imgCdrom = Objects.requireNonNull(binding.cdrom.getText()).toString();
-        configs.cdrom1 = Objects.requireNonNull(binding.tieCdrom1.getText()).toString();
+        // On ARM64 the floppy section is hidden and never loaded; saving its empty fields
+        // would erase a stored floppy configuration.
+        if (binding.lnFloppyContainer.getVisibility() == View.VISIBLE) {
+            configs.fda = textOf(binding.tieFda);
+            configs.fdb = textOf(binding.tieFdb);
+        }
+
+        configs.imgCdrom = textOf(binding.cdrom);
+        configs.cdrom1 = textOf(binding.tieCdrom1);
 
         configs.sharedFolder = binding.svSharedFolder.isChecked();
     }

@@ -32,6 +32,7 @@ public class NetworkConfigsDialog extends BottomSheetDialogFragment {
     public void setConfigs(DataMainRoms configs) {
         this.configs = configs;
         if (configs != null) {
+            configs.normalizeStrings();
             vmId = configs.vmID;
         }
     }
@@ -117,6 +118,12 @@ public class NetworkConfigsDialog extends BottomSheetDialogFragment {
     }
 
     private void save() {
-        configs.wifi = binding.cbvWifiCardDummy.isChecked();
+        if (configs == null || binding == null) return;
+
+        // On PPC the Wi-Fi dummy is hidden and never loaded, so its unchecked state must not
+        // overwrite the stored value.
+        if (binding.cbvWifiCardDummy.getVisibility() == View.VISIBLE) {
+            configs.wifi = binding.cbvWifiCardDummy.isChecked();
+        }
     }
 }
