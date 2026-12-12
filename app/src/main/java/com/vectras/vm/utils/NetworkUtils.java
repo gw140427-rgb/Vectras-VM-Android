@@ -16,10 +16,13 @@ import java.util.Objects;
 
 public class NetworkUtils {
     public static boolean isPortOpen(String host, int port, int timeout) {
-        StrictMode.ThreadPolicy policy = new StrictMode.ThreadPolicy.Builder().permitAll().build();
-        StrictMode.setThreadPolicy(policy);
-        
-        if (port > 65535) return false;
+        if (host == null || port <= 0 || port > 65535) return false;
+
+        // The probe is short and has to work from callers that already run on the main thread, but
+        // the strict mode relaxation must not stay in place: it used to switch the whole thread
+        // policy to permitAll() for the rest of the process, hiding every later violation.
+        StrictMode.ThreadPolicy previous = StrictMode.getThreadPolicy();
+        StrictMode.setThreadPolicy(new StrictMode.ThreadPolicy.Builder().permitAll().build());
 
         Socket socket = new Socket();
         try {
@@ -33,6 +36,7 @@ public class NetworkUtils {
             } catch (IOException e) {
                 // Handle close exception, or ignore.
             }
+            StrictMode.setThreadPolicy(previous);
         }
     }
 
@@ -64,8 +68,11 @@ public class NetworkUtils {
                 NetworkInterface intf = en.nextElement();
                 for (Enumeration<InetAddress> enumIpAddr = intf.getInetAddresses(); enumIpAddr.hasMoreElements(); ) {
                     InetAddress inetAddress = enumIpAddr.nextElement();
-                    if (!inetAddress.isLoopbackAddress() && Objects.requireNonNull(inetAddress.getHostAddress()).contains(".")) {
-                        return inetAddress.getHostAddress();
+                    String address = inetAddress.getHostAddress();
+                    // getHostAddress() is not guaranteed to be there for every interface entry, and
+                    // requireNonNull() turned that into a crash of the whole scan.
+                    if (!inetAddress.isLoopbackAddress() && address != null && address.contains(".")) {
+                        return address;
                     }
                 }
             }

@@ -64,8 +64,7 @@ public class QmpSender {
                 }
 
                 if (obj.has("error")) {
-                    result = obj.getAsJsonObject("error")
-                            .get("desc").getAsString();
+                    result = describeError(obj.get("error"));
                 }
             }
 
@@ -77,11 +76,35 @@ public class QmpSender {
         }
     }
 
+    /** The QMP error object is {class, desc}; a bare string is also possible. */
+    private static String describeError(JsonElement error) {
+        if (error == null || error.isJsonNull()) return SEND_FAILED_MESSAGE;
+        if (!error.isJsonObject()) return error.toString();
+
+        JsonObject object = error.getAsJsonObject();
+        JsonElement desc = object.get("desc");
+        if (desc != null && !desc.isJsonNull()) return desc.getAsString();
+        JsonElement clazz = object.get("class");
+        if (clazz != null && !clazz.isJsonNull()) return clazz.getAsString();
+        return SEND_FAILED_MESSAGE;
+    }
+
+    /**
+     * Quotes a value for a human monitor command. The human monitor splits on whitespace and
+     * honours double quotes, so a file name with a quote in it could otherwise end the argument
+     * early and append commands of its own.
+     */
+    public static String quoteMonitorArgument(String value) {
+        String text = value == null ? "" : value;
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     public static boolean isSuccess(String response) {
-        return response.trim().isEmpty();
+        return response == null || response.trim().isEmpty();
     }
 
     public static boolean isDeviceNotFound(String response) {
+        if (response == null) return false;
         return response.trim().startsWith("Error: Device '") && response.trim().endsWith("not found");
     }
 
@@ -122,11 +145,11 @@ public class QmpSender {
     }
 
     public static String migrate() {
-        return send("migrate \"exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID) + "\"");
+        return send("migrate " + quoteMonitorArgument("exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID)));
     }
 
     public static boolean takeScreenshot() {
-        return isSuccess(send("screendump " + VmFileManager.getScreenshotPpm(VectrasApp.getContext(), Config.vmID)));
+        return isSuccess(send("screendump " + quoteMonitorArgument(VmFileManager.getScreenshotPpm(VectrasApp.getContext(), Config.vmID))));
     }
 
     public static String getAllDevice() {
@@ -361,9 +384,9 @@ public class QmpSender {
     }
 
     public static String changeDevice(String deviceId, String filePath) {
-        if (filePath.trim().isEmpty()) return ejectDevice(deviceId);
+        if (filePath == null || filePath.trim().isEmpty()) return ejectDevice(deviceId);
 
-        return send("change " + deviceId + " \"" + filePath + "\"");
+        return send("change " + deviceId + " " + quoteMonitorArgument(filePath));
     }
 
     public static void quickEjectDevice(Context context, String deviceId) {

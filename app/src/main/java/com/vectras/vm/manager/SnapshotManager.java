@@ -66,13 +66,23 @@ public class SnapshotManager {
         if (config == null) return false;
 
         if (!isQcow2(config.itemPath)) return false;
-        if (!config.hd1.isEmpty() && !isQcow2(config.hd1)) return false;
+        if (config.hd1 != null && !config.hd1.isEmpty() && !isQcow2(config.hd1)) return false;
 
         return true;
     }
 
     public static boolean isRunning() {
         return !Config.vmID.isEmpty() && VMManager.isVMRunning(Config.vmID);
+    }
+
+    /**
+     * The QMP socket is per VM, so a snapshot command only reaches the VM it names. Checking the
+     * global {@link Config#vmID} reported another running VM as this one and then sent savevm,
+     * info snapshots and delvm to that other VM.
+     */
+    public static boolean isRunning(@Nullable String vmId) {
+        if (vmId == null || vmId.trim().isEmpty()) return isRunning();
+        return VMManager.isVMRunning(vmId);
     }
 
     /**
@@ -134,8 +144,12 @@ public class SnapshotManager {
     public static String normalizeTag(@Nullable String tag) {
         String value = tag == null ? "" : tag.trim();
         if (value.isEmpty()) return QUICK_TAG;
-        // The human monitor splits its arguments on whitespace.
-        return value.replaceAll("\\s+", "-");
+        // The tag is sent through the human monitor, which splits on whitespace and honours quotes,
+        // so only characters a snapshot name may contain are kept.
+        value = value.replaceAll("[^A-Za-z0-9._-]", "-");
+        value = value.replaceAll("-{2,}", "-");
+        if (value.replace("-", "").isEmpty()) return QUICK_TAG;
+        return value;
     }
 
     public static boolean isBootSnapshotSet(@Nullable DataMainRoms config) {

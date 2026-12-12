@@ -252,9 +252,11 @@ public class VmFileManager {
 
     // Find the location of the aml file if getExternalCacheDir() is null.
     public static String findCompiledBatteryAcpi(Context context, String vmId) {
-        String audioFilePath = VmFileManager.getInternalTempPath(context, vmId, COMPILED_BATERRY_ACPI_FILE_NAME);
-        if (FileUtils.isFileExists(audioFilePath)) return audioFilePath;
-        return VmFileManager.getAudioRaw(context, vmId);
+        String acpiFilePath = VmFileManager.getInternalTempPath(context, vmId, COMPILED_BATERRY_ACPI_FILE_NAME);
+        if (FileUtils.isFileExists(acpiFilePath)) return acpiFilePath;
+        // This used to fall back to the audio file, so battery emulation handed QEMU a path to
+        // audio.raw as its ACPI table.
+        return VmFileManager.getCompiledBatteryAcpi(context, vmId);
     }
 
     public static String getCompiledWifiCardAcpi(Context context, String vmId) {
@@ -263,9 +265,9 @@ public class VmFileManager {
 
     // Find the location of the aml file if getExternalCacheDir() is null.
     public static String findCompiledWifiCardAcpi(Context context, String vmId) {
-        String audioFilePath = VmFileManager.getInternalTempPath(context, vmId, COMPILED_WIFI_CARD_ACPI_FILE_NAME);
-        if (FileUtils.isFileExists(audioFilePath)) return audioFilePath;
-        return VmFileManager.getAudioRaw(context, vmId);
+        String acpiFilePath = VmFileManager.getInternalTempPath(context, vmId, COMPILED_WIFI_CARD_ACPI_FILE_NAME);
+        if (FileUtils.isFileExists(acpiFilePath)) return acpiFilePath;
+        return VmFileManager.getCompiledWifiCardAcpi(context, vmId);
     }
 
     public static boolean removeAudioRaw(Context context, String vmId) {

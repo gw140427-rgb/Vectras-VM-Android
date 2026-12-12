@@ -61,6 +61,8 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                     ClipData clipData = event.getClipData();
                     if (clipData != null && clipData.getItemCount() > 0) {
                         Uri uri = clipData.getItemAt(0).getUri();
+                        if (uri == null) return true;
+
                         String filePath = FileUtils.getFilePathFromUri(getApplicationContext(), uri);
 
                         new Thread (() -> {
@@ -68,13 +70,22 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                             if (finalPath == null || finalPath.isEmpty())
                                 finalPath = FileUtils.getPath(this, uri);
 
-                            File file = (finalPath != null && !finalPath.isEmpty()) ? new File(finalPath) : null;
-                            String resolvedPath = finalPath;
+                            // FileUtils can build a /Download/<name> path for a document that is not
+                            // stored there. Only a path that really is a file can be handed over as
+                            // the disk; otherwise the content URI is passed so the creator reads the
+                            // file the way the picker would.
+                            boolean hasUsablePath = finalPath != null && !finalPath.isEmpty()
+                                    && new File(finalPath).isFile();
+                            String resolvedPath = hasUsablePath ? finalPath : "";
+                            String resolvedUri = hasUsablePath ? "" : uri.toString();
+                            String resolvedName = hasUsablePath
+                                    ? new File(finalPath).getName()
+                                    : FileUtils.getFileNameFromUri(this, uri);
 
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
 
-                                if (file != null) {
+                                if (!resolvedPath.isEmpty() || !resolvedUri.isEmpty()) {
                                     Intent intent = new Intent();
                                     intent.setClass(getApplicationContext(), VMCreatorActivity.class);
                                     intent.putExtra("addromnow", "");
@@ -82,7 +93,9 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                                     intent.putExtra("romname", "");
                                     intent.putExtra("romicon", "");
                                     intent.putExtra("rompath", resolvedPath);
-                                    intent.putExtra("romfilename", file.getName());
+                                    intent.putExtra("romuri", resolvedUri);
+                                    intent.putExtra("romfilename", resolvedName == null || resolvedName.isEmpty()
+                                            ? "disk.img" : resolvedName);
                                     startActivity(intent);
                                     finish();
                                 } else {

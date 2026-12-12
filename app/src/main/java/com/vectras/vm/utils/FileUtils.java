@@ -262,42 +262,45 @@ public class FileUtils {
     }
 
     private static String getDriveFilePath(Context context, Uri uri) {
-        Cursor returnCursor = context.getContentResolver().query(uri, null, null, null, null);
-        /*
-         * Get the column indexes of the data in the Cursor,
-         *     * move to the first row in the Cursor, get the data,
-         *     * and display it.
-         * */
-        assert returnCursor != null;
-        int nameIndex = returnCursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-        int sizeIndex = returnCursor.getColumnIndex(OpenableColumns.SIZE);
-        returnCursor.moveToFirst();
-        String name = (returnCursor.getString(nameIndex));
-        String size = (Long.toString(returnCursor.getLong(sizeIndex)));
-        File file = new File(context.getCacheDir(), name);
-        try {
-            InputStream inputStream = context.getContentResolver().openInputStream(uri);
-            FileOutputStream outputStream = new FileOutputStream(file);
-            int read = 0;
-            int maxBufferSize = 1024 * 1024;
-            assert inputStream != null;
-            int bytesAvailable = inputStream.available();
+        String name = null;
+        long size = -1;
 
-            //int bufferSize = 1024;
-            int bufferSize = Math.min(bytesAvailable, maxBufferSize);
-
-            final byte[] buffers = new byte[bufferSize];
-            while ((read = inputStream.read(buffers)) != -1) {
-                outputStream.write(buffers, 0, read);
+        // The cursor has to be closed (it used to be left open), and a provider can return null or
+        // omit the columns, which used to crash on getString(-1) and on the assert that is not
+        // active at runtime.
+        try (Cursor returnCursor = context.getContentResolver().query(uri, null, null, null, null)) {
+            if (returnCursor != null && returnCursor.moveToFirst()) {
+                int nameIndex = returnCursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int sizeIndex = returnCursor.getColumnIndex(OpenableColumns.SIZE);
+                if (nameIndex >= 0) name = returnCursor.getString(nameIndex);
+                if (sizeIndex >= 0) size = returnCursor.getLong(sizeIndex);
             }
-            Log.e("File Size", "Size " + file.length());
-            inputStream.close();
-            outputStream.close();
-            Log.e("File Path", "Path " + file.getPath());
-            Log.e("File Size", "Size " + file.length());
         } catch (Exception e) {
-            Log.e("Exception", Objects.requireNonNull(e.getMessage()));
+            Log.e(TAG, "getDriveFilePath: could not read the document: " + e);
         }
+
+        name = sanitizeFileName(name);
+        if (name == null) name = "download_" + System.currentTimeMillis();
+
+        File file = new File(context.getCacheDir(), name);
+        Log.d(TAG, "getDriveFilePath: copying " + name + " (" + size + " bytes) to " + file.getPath());
+
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
+             OutputStream outputStream = new FileOutputStream(file)) {
+            if (inputStream == null) return file.getPath();
+
+            // The buffer used to be sized from available(), which is 0 for a stream that cannot tell
+            // its length: read() then returned 0 forever and the copy never finished.
+            byte[] buffer = new byte[128 * 1024];
+            int read;
+            while ((read = inputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, read);
+            }
+            outputStream.flush();
+        } catch (Exception e) {
+            Log.e(TAG, "getDriveFilePath: copy failed: " + e);
+        }
+
         return file.getPath();
     }
 
@@ -308,38 +311,38 @@ public class FileUtils {
      * @return
      */
     private static String copyFileToInternalStorage(Context context, Uri uri, String newDirName) {
-        Cursor returnCursor = context.getContentResolver().query(uri, new String[]{
+        String name = null;
+
+        try (Cursor returnCursor = context.getContentResolver().query(uri, new String[]{
                 OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE
-        }, null, null, null);
+        }, null, null, null)) {
+            if (returnCursor != null && returnCursor.moveToFirst()) {
+                int nameIndex = returnCursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameIndex >= 0) name = returnCursor.getString(nameIndex);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "copyFileToInternalStorage: could not read the document: " + e);
+        }
 
-
-        /*
-         * Get the column indexes of the data in the Cursor,
-         *     * move to the first row in the Cursor, get the data,
-         *     * and display it.
-         * */
-        assert returnCursor != null;
-        int nameIndex = returnCursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-        int sizeIndex = returnCursor.getColumnIndex(OpenableColumns.SIZE);
-        returnCursor.moveToFirst();
-        String name = (returnCursor.getString(nameIndex));
-        String size = (Long.toString(returnCursor.getLong(sizeIndex)));
+        name = sanitizeFileName(name);
+        if (name == null) name = "download_" + System.currentTimeMillis();
 
         File output;
         if (!newDirName.equals("")) {
             File dir = new File(context.getFilesDir() + "/" + newDirName);
             if (!dir.exists()) {
-                dir.mkdir();
+                dir.mkdirs();
             }
-            output = new File(context.getFilesDir() + "/" + newDirName + "/" + name);
+            output = new File(dir, name);
         } else {
-            output = new File(context.getFilesDir() + "/" + name);
+            output = new File(context.getFilesDir(), name);
         }
-        try {
-            InputStream inputStream = context.getContentResolver().openInputStream(uri);
-            FileOutputStream outputStream = new FileOutputStream(output);
-            int read;
 
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
+             FileOutputStream outputStream = new FileOutputStream(output)) {
+            if (inputStream == null) return output.getPath();
+
+            int read;
             byte[] buffer;
             if (DeviceUtils.totalMemoryCapacity(context) < 4L * 1024 * 1024 * 1024)
                 buffer = new byte[64 * 1024];
@@ -349,16 +352,25 @@ public class FileUtils {
             while ((read = inputStream.read(buffer)) != -1) {
                 outputStream.write(buffer, 0, read);
             }
-
-            inputStream.close();
-            outputStream.close();
-
+            outputStream.flush();
         } catch (Exception e) {
-
-            Log.e("Exception", Objects.requireNonNull(e.getMessage()));
+            Log.e(TAG, "copyFileToInternalStorage: copy failed: " + e);
         }
 
         return output.getPath();
+    }
+
+    /**
+     * A display name that comes from a content provider is not trusted: it could carry a directory
+     * part and let the copy land outside the folder it was meant for.
+     */
+    private static String sanitizeFileName(String name) {
+        if (name == null) return null;
+
+        String cleaned = name.trim().replace("/", "").replace("\\", "");
+        if (cleaned.isEmpty() || ".".equals(cleaned) || "..".equals(cleaned)) return null;
+
+        return cleaned;
     }
 
     private static String getFilePathForWhatsApp(Context context, Uri uri) {
@@ -430,11 +442,15 @@ public class FileUtils {
 
             byte[] bytes = new byte[length];
 
-            FileInputStream in = new FileInputStream(file);
-            try {
-                in.read(bytes);
-            } finally {
-                in.close();
+            // read() may return fewer bytes than asked for, which silently truncated the content.
+            try (FileInputStream in = new FileInputStream(file)) {
+                int read = 0;
+                while (read < bytes.length) {
+                    int count = in.read(bytes, read, bytes.length - read);
+                    if (count < 0) break;
+                    read += count;
+                }
+                if (read != bytes.length) bytes = java.util.Arrays.copyOf(bytes, read);
             }
 
             contents = new String(bytes);
@@ -491,8 +507,6 @@ public class FileUtils {
             Uri uri
     ) throws Exception {
 
-        InputStream in = new FileInputStream(sourcePath);
-        OutputStream out = context.getContentResolver().openOutputStream(uri);
         byte[] buffer = new byte[32 * 1024];
         if (DeviceUtils.totalMemoryCapacity(context) < 3L * 1024 * 1024 * 1024) {
             buffer = new byte[4 * 1024];
@@ -501,9 +515,20 @@ public class FileUtils {
         } else if (DeviceUtils.totalMemoryCapacity(context) < 7L * 1024 * 1024 * 1024) {
             buffer = new byte[16 * 1024];
         }
-        int len;
-        while ((len = in.read(buffer)) != -1) {
-            out.write(buffer, 0, len);
+
+        // Both streams used to stay open after an export, which leaks a file descriptor for every
+        // VM that is written out.
+        try (InputStream in = new FileInputStream(sourcePath)) {
+            OutputStream rawOut = context.getContentResolver().openOutputStream(uri);
+            if (rawOut == null) throw new IOException("The export target is not writable: " + uri);
+
+            try (OutputStream out = rawOut) {
+                int len;
+                while ((len = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, len);
+                }
+                out.flush();
+            }
         }
     }
 
@@ -523,7 +548,10 @@ public class FileUtils {
 
             if (cursor != null && cursor.moveToFirst()) {
                 int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                result = cursor.getString(nameIndex);
+                // getString(-1) throws when the provider does not expose DISPLAY_NAME.
+                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                    result = cursor.getString(nameIndex);
+                }
             }
 
             if (cursor != null) {
@@ -697,13 +725,30 @@ public class FileUtils {
     }
 
     public static boolean deleteFolderHard(File file) {
+        if (file == null) return false;
+
+        Process process = null;
         try {
-            String command = "rm -rf " + file.getAbsolutePath();
-            Process process = Runtime.getRuntime().exec(command);
-            process.waitFor();
-            return true;
+            // No shell: the path used to be pasted into a command line, so a folder name with a
+            // space did not delete what was asked for and one with shell syntax ran it.
+            process = new ProcessBuilder("rm", "-rf", file.getAbsolutePath())
+                    .redirectErrorStream(true)
+                    .start();
+
+            // The output has to be drained, otherwise a full pipe blocks rm.
+            try (java.io.InputStream ignored = process.getInputStream()) {
+                byte[] buffer = new byte[1024];
+                while (ignored.read(buffer) != -1) {
+                    // discard
+                }
+            }
+
+            int status = process.waitFor();
+            return status == 0;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.e(TAG, "deleteFolderHard: ", e);
+        } finally {
+            if (process != null) process.destroy();
         }
 
         return false;

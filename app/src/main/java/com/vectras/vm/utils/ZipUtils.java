@@ -4,9 +4,11 @@ import static android.os.Build.VERSION.SDK_INT;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
+import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -60,7 +62,9 @@ public class ZipUtils {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                totalSize += entry.getSize();
+                // getSize() is -1 when the entry was written without a size, and adding that made
+                // the progress calculation meaningless.
+                if (entry.getSize() > 0) totalSize += entry.getSize();
             }
             zipFile.close();
 
@@ -85,32 +89,34 @@ public class ZipUtils {
 
                     newFile.getParentFile().mkdirs();
 
-                    FileOutputStream fos = new FileOutputStream(newFile);
                     int len;
                     long fileExtracted = 0;
 
                     long lastProgress = -1;
-                    while ((len = zin.read(buffer)) > 0) {
-                        fos.write(buffer, 0, len);
-                        fileExtracted += len;
-                        extractedSize += len;
+                    // try-with-resources: a read error used to leave the stream open (and the file
+                    // locked) until the whole import failed.
+                    try (FileOutputStream fos = new FileOutputStream(newFile)) {
+                        while ((len = zin.read(buffer)) > 0) {
+                            fos.write(buffer, 0, len);
+                            fileExtracted += len;
+                            extractedSize += len;
 
-                        long progress = (totalSize > 0) ? (extractedSize * 100 / totalSize) : 0;
+                            long progress = (totalSize > 0) ? (extractedSize * 100 / totalSize) : 0;
 
-                        if (progress > lastProgress) {
-                            lastProgress = progress;
-                            updateStatus(
-                                    statusTextView,
-                                    progressBar,
-                                    (progress == 0 || progress > 100 ?
-                                            context.getString(R.string.importing) :
-                                            context.getString(R.string.completed) + " " + progress + "%")
-                                            + "\n" + context.getString(R.string.please_stay_here),
-                                    (int) progress
-                            );
+                            if (progress > lastProgress) {
+                                lastProgress = progress;
+                                updateStatus(
+                                        statusTextView,
+                                        progressBar,
+                                        (progress == 0 || progress > 100 ?
+                                                context.getString(R.string.importing) :
+                                                context.getString(R.string.completed) + " " + progress + "%")
+                                                + "\n" + context.getString(R.string.please_stay_here),
+                                        (int) progress
+                                );
+                            }
                         }
                     }
-                    fos.close();
                     zin.closeEntry();
                 }
             }
@@ -175,6 +181,10 @@ public class ZipUtils {
                 buffer = new byte[128 * 1024];
 
             while ((entry = zin.getNextEntry()) != null) {
+                // This overload had no zip-slip check, so an entry named "../../../…" was written
+                // outside the destination folder. The path based overload already had it.
+                if (!isAllowExtract(entry, destDir)) continue;
+
                 File newFile = new File(outdir, entry.getName());
 
                 if (entry.isDirectory()) {
@@ -184,47 +194,47 @@ public class ZipUtils {
 
                 newFile.getParentFile().mkdirs();
 
-                FileOutputStream fos = new FileOutputStream(newFile);
                 int len;
                 long fileExtracted = 0;
 
                 long lastProgress = -1;
-                while ((len = zin.read(buffer)) > 0) {
-                    fos.write(buffer, 0, len);
-                    fileExtracted += len;
-                    extractedSize += len;
-                    if (totalSize > 0) {
-                        long progress = extractedSize * 100 / totalSize;
+                try (FileOutputStream fos = new FileOutputStream(newFile)) {
+                    while ((len = zin.read(buffer)) > 0) {
+                        fos.write(buffer, 0, len);
+                        fileExtracted += len;
+                        extractedSize += len;
+                        if (totalSize > 0) {
+                            long progress = extractedSize * 100 / totalSize;
 
-                        if (progress > lastProgress) {
-                            lastProgress = progress;
-                            updateStatus(
-                                    statusTextView,
-                                    progressBar,
-                                    (progress == 0 || progress > 100 ?
-                                            context.getString(R.string.importing) :
-                                            context.getString(R.string.completed) + " " + progress + "%")
-                                            + "\n" + context.getString(R.string.please_stay_here),
-                                    (int) progress
-                            );
-                        }
-                    } else {
-                        if (extractedSize > lastProgress + (1024 * 1024) || lastProgress < 1) {
-                            lastProgress = extractedSize;
-                            long mb = extractedSize / (1024 * 1024);
-                            updateStatus(
-                                    statusTextView,
-                                    progressBar,
-                                    (mb == 0 ?
-                                            context.getString(R.string.importing) :
-                                            context.getString(R.string.completed) + " " + NumberUtils.getFormatSizeFromMB(mb))
-                                            + "\n" + context.getString(R.string.please_stay_here),
-                                    0
-                            );
+                            if (progress > lastProgress) {
+                                lastProgress = progress;
+                                updateStatus(
+                                        statusTextView,
+                                        progressBar,
+                                        (progress == 0 || progress > 100 ?
+                                                context.getString(R.string.importing) :
+                                                context.getString(R.string.completed) + " " + progress + "%")
+                                                + "\n" + context.getString(R.string.please_stay_here),
+                                        (int) progress
+                                );
+                            }
+                        } else {
+                            if (extractedSize > lastProgress + (1024 * 1024) || lastProgress < 1) {
+                                lastProgress = extractedSize;
+                                long mb = extractedSize / (1024 * 1024);
+                                updateStatus(
+                                        statusTextView,
+                                        progressBar,
+                                        (mb == 0 ?
+                                                context.getString(R.string.importing) :
+                                                context.getString(R.string.completed) + " " + NumberUtils.getFormatSizeFromMB(mb))
+                                                + "\n" + context.getString(R.string.please_stay_here),
+                                        0
+                                );
+                            }
                         }
                     }
                 }
-                fos.close();
                 zin.closeEntry();
             }
             //zin also closes the inputstream2
@@ -372,12 +382,16 @@ public class ZipUtils {
     }
 
     private static void updateStatus(TextView statusTextView, ProgressBar progressbar, String msg, int progress) {
-        if (!(statusTextView == null || statusTextView.getContext() == null)) {
-            ((Activity) statusTextView.getContext()).runOnUiThread(() -> statusTextView.setText(msg));
+        // The view context is not always the Activity (a dialog theme wrapper is common), and the
+        // cast threw a ClassCastException while extracting.
+        Activity textActivity = activityOf(statusTextView);
+        if (textActivity != null) {
+            textActivity.runOnUiThread(() -> statusTextView.setText(msg));
         }
 
-        if (!(progressbar == null || progressbar.getContext() == null)) {
-            ((Activity) progressbar.getContext()).runOnUiThread(() -> {
+        Activity progressActivity = activityOf(progressbar);
+        if (progressActivity != null) {
+            progressActivity.runOnUiThread(() -> {
                 progressbar.setIndeterminate(progress == 0 || progress > 100);
 
                 if (progressbar.getMax() != 100) progressbar.setMax(100);
@@ -389,6 +403,17 @@ public class ZipUtils {
                 }
             });
         }
+    }
+
+    private static Activity activityOf(View view) {
+        if (view == null) return null;
+        Context context = view.getContext();
+        if (context instanceof Activity) return (Activity) context;
+        if (context instanceof ContextWrapper) {
+            Context base = ((ContextWrapper) context).getBaseContext();
+            if (base instanceof Activity) return (Activity) base;
+        }
+        return null;
     }
 
     public static long calculateCrc(Context context, File file) throws IOException {

@@ -3,6 +3,8 @@ package com.vectras.vm.Fragment;
 import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -20,6 +22,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.vectras.vm.AppConfig;
 import com.vectras.vm.R;
+import com.vectras.vm.manager.SnapshotManager;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.utils.DialogUtils;
 import com.vectras.vm.utils.FileUtils;
@@ -116,18 +119,26 @@ public class CreateImageDialogFragment extends DialogFragment {
 
             new Thread(() -> {
                 String result = new Terminal2(appContext).executeOnThisThread(
-                        "qemu-img create -f qcow2 \"" + imagePath + "\" " + imageSizeText + "G");
+                        "qemu-img create -f qcow2 " + shellQuote(imagePath) + " " + imageSizeText + "G");
                 result = result == null ? "" : result.trim();
 
-                boolean isCreated = FileUtils.isFileExists(imagePath) && !result.toLowerCase().contains("error");
+                // qemu-img reports a failure such as "Is a directory" without the word "error", and
+                // an existing path can be a directory, so the created file itself is verified: it
+                // has to be a regular file whose header is the qcow2 magic.
+                boolean isCreated = FileUtils.isFileExists(imagePath)
+                        && new File(imagePath).isFile()
+                        && SnapshotManager.isQcow2(imagePath)
+                        && !result.toLowerCase().contains("error");
 
                 if (isCreated && isMarkPendingAdd) VmFileManager.markPendingAdd(imagePath);
 
-                if (!isAdded()) return;
-
                 String finalResult = result;
-                requireActivity().runOnUiThread(() -> {
+                // The dialog belongs to the main thread, and it has to be closed even when the screen
+                // went away while qemu-img was running.
+                new Handler(Looper.getMainLooper()).post(() -> {
                     progressDialog.dismiss();
+
+                    if (!isAdded() || getActivity() == null) return;
 
                     if (isCreated) {
                         if (customRom) {
@@ -152,6 +163,11 @@ public class CreateImageDialogFragment extends DialogFragment {
 
     private boolean isFilled(TextInputEditText TXT) {
         return !Objects.requireNonNull(TXT.getText()).toString().trim().isEmpty();
+    }
+
+    /** Quotes a path for the shell line, so a quote or space in it cannot break the command. */
+    private String shellQuote(String value) {
+        return "'" + (value == null ? "" : value.replace("'", "'\\''")) + "'";
     }
 
     /** A disk name ends up inside a shell command and a file path, so keep it simple. */

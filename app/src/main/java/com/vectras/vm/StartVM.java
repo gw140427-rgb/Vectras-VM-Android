@@ -39,8 +39,9 @@ public class StartVM {
 
         vmConfigs = vmData;
 
-        if (VMManager.isNeedLoadMigrate() && FileUtils.isFileExists(VmFileManager.getSnapshotSh(Config.vmID))) {
-            String snapshotParams = FileUtils.readAFile(VmFileManager.getSnapshotSh(Config.vmID)).replace("\n", "");
+        // The snapshot of the VM that is being started, not of the VM that ran last.
+        if (VMManager.isNeedLoadMigrate() && FileUtils.isFileExists(VmFileManager.getSnapshotSh(vmConfigs.vmID))) {
+            String snapshotParams = FileUtils.readAFile(VmFileManager.getSnapshotSh(vmConfigs.vmID)).replace("\n", "");
             if (VMManager.isthiscommandsafe(snapshotParams, activity)) {
                 snapshotParams = removeQemuSystem(snapshotParams);
                 snapshotParams = removeQmpParams(snapshotParams);
@@ -63,7 +64,7 @@ public class StartVM {
 
         String machineParams = "";
         if (!ParamManager.hasMachine(extraParams)) {
-            String machine = Objects.requireNonNull(VMCreatorSelector.getMachine(activity, MainSettingsManager.getArch(activity), vmData.machine).get("value")).toString();
+            String machine = selectorValue(VMCreatorSelector.getMachine(activity, MainSettingsManager.getArch(activity), vmData.machine));
             if (!machine.isEmpty()) {
                 machineParams = "-M " + machine;
             }
@@ -81,7 +82,7 @@ public class StartVM {
 
         String cpuParams = "";
         if (!ParamManager.hasCpu(extraParams)) {
-            String cpu = Objects.requireNonNull(VMCreatorSelector.getCpu(activity, MainSettingsManager.getArch(activity), vmData.cpu).get("value")).toString();
+            String cpu = selectorValue(VMCreatorSelector.getCpu(activity, MainSettingsManager.getArch(activity), vmData.cpu));
 
             String flags = "";
             if (
@@ -111,7 +112,7 @@ public class StartVM {
         if (!ParamManager.hasSmp(extraParams)) {
             CpuHelper cpuHelper = new CpuHelper();
 
-            int cores = Integer.parseInt(Objects.requireNonNull(VMCreatorSelector.getCpuCore(MainSettingsManager.getArch(activity), vmConfigs.cores).get("value")).toString());
+            int cores = parseIntOrDefault(selectorValue(VMCreatorSelector.getCpuCore(MainSettingsManager.getArch(activity), vmConfigs.cores)), 1);
             int threads = Math.max(1, vmConfigs.threads + 1);
 
             if (cores * threads > cpuHelper.getCpuThreads()) {
@@ -135,24 +136,24 @@ public class StartVM {
         }
 
         String inputDevicesParams = "";
-        String mouse = Objects.requireNonNull(VMCreatorSelector.getMouse(activity, vmData.mouse).get("value")).toString();
+        String mouse = selectorValue(VMCreatorSelector.getMouse(activity, vmData.mouse));
         if (!mouse.isEmpty()) {
             inputDevicesParams += " -device " + mouse;
         }
-        String keyboard = Objects.requireNonNull(VMCreatorSelector.getKeyboard(activity, vmData.keyboard).get("value")).toString();
+        String keyboard = selectorValue(VMCreatorSelector.getKeyboard(activity, vmData.keyboard));
         if (!keyboard.isEmpty()) {
             inputDevicesParams += " -device " + keyboard;
         }
         if (!inputDevicesParams.isEmpty() && !ParamManager.hasUsb(extraParams)) inputDevicesParams = " -usb" + inputDevicesParams;
 
         String graphicsParams = "";
-        String graphics = Objects.requireNonNull(VMCreatorSelector.getGraphicsCard(activity, vmData.graphicCard).get("value")).toString();
+        String graphics = selectorValue(VMCreatorSelector.getGraphicsCard(activity, vmData.graphicCard));
         if (!graphics.isEmpty()) {
             graphicsParams = graphics.equals(ListManager.NONE_VALUE) ? " -vga none" : " -device " + graphics;
         }
 
         String networkParams = "";
-        String network = Objects.requireNonNull(VMCreatorSelector.getNetworkCard(activity, vmData.networkCard).get("value")).toString();
+        String network = selectorValue(VMCreatorSelector.getNetworkCard(activity, vmData.networkCard));
         if (!network.isEmpty()) {
             String netDevId = "netdev" + System.currentTimeMillis();
 
@@ -167,7 +168,7 @@ public class StartVM {
         }
 
         String soundParams = "";
-        String sound = Objects.requireNonNull(VMCreatorSelector.getSoundCard(activity, vmData.soundCard).get("value")).toString();
+        String sound = selectorValue(VMCreatorSelector.getSoundCard(activity, vmData.soundCard));
         if (!sound.isEmpty()) {
             String audioDevId = "audiodev" + System.currentTimeMillis();
 
@@ -183,10 +184,10 @@ public class StartVM {
                     " -audiodev wav,id=" +
                     audioDevId +
                     ",out.frequency=48000,path=" +
-                    VmFileManager.getAudioRaw(VectrasApp.getContext(), vmConfigs.vmID);
+                    shellQuote(VmFileManager.getAudioRaw(VectrasApp.getContext(), vmConfigs.vmID));
         }
 
-        String bootFromParams = Objects.requireNonNull(VMCreatorSelector.getBootFrom(activity, vmData.bootFrom).get("value")).toString();
+        String bootFromParams = selectorValue(VMCreatorSelector.getBootFrom(activity, vmData.bootFrom));
         String showBootMenuParams = vmData.isShowBootMenu ? "menu=on" : "";
         String bootParams = "";
         if (!bootFromParams.isEmpty() || !showBootMenuParams.isEmpty()) {
@@ -194,9 +195,9 @@ public class StartVM {
         }
 
         String accelParams = "";
-        String accel = Objects.requireNonNull(VMCreatorSelector.getAccel(activity, vmData.accel).get("value")).toString();
+        String accel = selectorValue(VMCreatorSelector.getAccel(activity, vmData.accel));
         if (!accel.isEmpty()) {
-            accelParams = " -accel " + ((vmData.accel > 1 && !DeviceUtils.is64bit()) ? Objects.requireNonNull(VMCreatorSelector.getAccel(activity, 1).get("value")).toString() : accel);
+            accelParams = " -accel " + ((vmData.accel > 1 && !DeviceUtils.is64bit()) ? selectorValue(VMCreatorSelector.getAccel(activity, 1)) : accel);
         }
 
         extraParams = machineParams + inputDevicesParams + cpuParams + memoryParams + bootParams + graphicsParams + networkParams + soundParams + accelParams + " " + extraParams;
@@ -241,54 +242,54 @@ public class StartVM {
             if (!img.isEmpty()) {
                 if (ifType.isEmpty()) {
                     hdd0 = "-hda";
-                    hdd0 += " '" + img + "'";
+                    hdd0 += " " + shellQuote(img);
                 } else {
                     hdd0 = "-drive";
                     hdd0 += " media=disk";
                     hdd0 += ",if=" + ifType;
-                    hdd0 += ",file='" + img + "'";
+                    hdd0 += ",file=" + shellQuote(img);
 
                     if ((MainSettingsManager.getArch(activity).equals("ARM64") && ifType.equals("ide")) || MainSettingsManager.getArch(activity).equals("PPC")) {
                         hdd0 = "-drive";
                         hdd0 += " media=disk";
-                        hdd0 += ",file='" + img + "'";
+                        hdd0 += ",file=" + shellQuote(img);
                     }
                 }
                 params.add(hdd0);
             }
 
-            if (!vmConfigs.hd1.isEmpty()) {
+            if (notEmpty(vmConfigs.hd1)) {
                 hdd0 = "-drive";
                 hdd0 += " media=disk";
-                hdd0 += ",file='" + vmConfigs.hd1 + "'";
+                hdd0 += ",file=" + shellQuote(vmConfigs.hd1);
 
                 params.add(hdd0);
             }
 
-            if (!vmConfigs.imgCdrom.isEmpty()) {
+            if (notEmpty(vmConfigs.imgCdrom)) {
                 if (MainSettingsManager.getArch(activity).equals("ARM64")) {
                     cdrom += " -device";
                     cdrom += " nec-usb-xhci,id=usbopticaldiscreader0";
                     cdrom += " -device";
                     cdrom += " usb-storage,bus=usbopticaldiscreader0.0,drive=cdromdrive0";
                     cdrom += " -drive";
-                    cdrom += " if=none,id=cdromdrive0,format=raw,media=cdrom,file='" + vmConfigs.imgCdrom + "'";
+                    cdrom += " if=none,id=cdromdrive0,format=raw,media=cdrom,file=" + shellQuote(vmConfigs.imgCdrom);
                 } else {
                     if (!extras.contains("-cdrom ")) {
                         cdrom = "-cdrom";
-                        cdrom += " '" + vmConfigs.imgCdrom + "'";
+                        cdrom += " " + shellQuote(vmConfigs.imgCdrom);
                     } else {
                         cdrom = "-drive";
                         cdrom += " media=cdromdrive1";
-                        cdrom += ",file='" + vmConfigs.imgCdrom + "'";
+                        cdrom += ",file=" + shellQuote(vmConfigs.imgCdrom);
                     }
                 }
                 params.add(cdrom);
             }
 
-            if (!vmConfigs.cdrom1.isEmpty()) {
+            if (notEmpty(vmConfigs.cdrom1)) {
                 String cdromParams;
-                String controllerId = vmConfigs.imgCdrom.isEmpty() ? "usbopticaldiscreader0" : "usbopticaldiscreader1";
+                String controllerId = notEmpty(vmConfigs.imgCdrom) ? "usbopticaldiscreader1" : "usbopticaldiscreader0";
 
                 if (MainSettingsManager.getArch(activity).equals("ARM64")) {
                     cdromParams = " -device";
@@ -296,11 +297,11 @@ public class StartVM {
                     cdromParams += " -device";
                     cdromParams += " usb-storage,bus=" + controllerId + ".0,drive=cdromdrive1";
                     cdromParams += " -drive";
-                    cdromParams += " if=none,id=cdromdrive1,format=raw,media=cdrom,file='" + vmConfigs.cdrom1 + "'";
+                    cdromParams += " if=none,id=cdromdrive1,format=raw,media=cdrom,file=" + shellQuote(vmConfigs.cdrom1);
                 } else {
                     cdromParams = "-drive";
                     cdromParams += " media=cdromdrive1";
-                    cdromParams += ",file='" + vmConfigs.cdrom1 + "'";
+                    cdromParams += ",file=" + shellQuote(vmConfigs.cdrom1);
                 }
                 params.add(cdromParams);
             }
@@ -310,23 +311,23 @@ public class StartVM {
             if (hdd1File.exists()) {
                 hdd1 = "-drive";
                 hdd1 += " media=disk";
-                hdd1 += ",file='" + hdd1File.getPath() + "'";
+                hdd1 += ",file=" + shellQuote(hdd1File.getPath());
 
                 params.add(hdd1);
             }
 
-            if (!vmConfigs.fda.isEmpty() && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,file='" + vmConfigs.fda + "'");
+            if (notEmpty(vmConfigs.fda) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
+                params.add("-drive if=floppy,file=" + shellQuote(vmConfigs.fda));
             }
 
-            if (!vmConfigs.fdb.isEmpty() && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,file='" + vmConfigs.fdb + "'");
+            if (notEmpty(vmConfigs.fdb) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
+                params.add("-drive if=floppy,file=" + shellQuote(vmConfigs.fdb));
             }
 
             if (vmConfigs.sharedFolder) {
                 String driveParams = "-drive ";
-                driveParams += "file=fat:rw:'"; //Disk Drives are always Read/Write
-                driveParams += AppConfig.sharedFolder + "',format=raw";
+                driveParams += "file=fat:rw:"; //Disk Drives are always Read/Write
+                driveParams += shellQuote(AppConfig.sharedFolder) + ",format=raw";
                 params.add(driveParams);
             }
 
@@ -369,8 +370,12 @@ public class StartVM {
             params.add(bios);
 
             // TPM 2.0. The option is only usable when swtpm is part of the build; TpmManager
-            // answers false otherwise and no argument is produced.
-            if (vmConfigs.tpm && TpmManager.isAvailable(activity)) {
+            // answers false otherwise and no argument is produced. The daemon has to be running
+            // before QEMU connects to its socket, so the arguments are only added once the socket
+            // is ready (another entry point may already have started it).
+            if (vmConfigs.tpm && TpmManager.isAvailable(activity)
+                    && (FileUtils.isFileExists(TpmManager.getSocketPath(activity, vmConfigs.vmID))
+                    || TpmManager.prepare(activity, vmConfigs.vmID))) {
                 params.add(TpmManager.getQemuArgs(activity, vmConfigs.vmID));
             }
 
@@ -396,15 +401,41 @@ public class StartVM {
 
         if (vmConfigs.battery) {
             if (BatteryEmulatorManager.setup(activity, vmConfigs.vmID))
-                params.add("-acpitable file=" + VmFileManager.getCompiledBatteryAcpi(activity, vmConfigs.vmID));
+                params.add("-acpitable file=" + shellQuote(VmFileManager.getCompiledBatteryAcpi(activity, vmConfigs.vmID)));
         }
 
         if (vmConfigs.wifi) {
             if (WifiCardEmulatorManager.setup(activity, vmConfigs.vmID))
-                params.add("-acpitable file=" + VmFileManager.getCompiledWifiCardAcpi(activity, vmConfigs.vmID));
+                params.add("-acpitable file=" + shellQuote(VmFileManager.getCompiledWifiCardAcpi(activity, vmConfigs.vmID)));
         }
 
         return String.join(" ", params);
+    }
+
+    /** A config field that came from JSON can be null; an empty string is what the code expects. */
+    private static boolean notEmpty(String value) {
+        return value != null && !value.isEmpty();
+    }
+
+    /** Wraps a path for the shell line Terminal2 runs, so quotes and spaces cannot break out. */
+    private static String shellQuote(String value) {
+        String text = value == null ? "" : value;
+        return "'" + text.replace("'", "'\\''") + "'";
+    }
+
+    /** The "value" entry of a selector map, or an empty string when the entry is missing. */
+    private static String selectorValue(java.util.HashMap<String, Object> map) {
+        if (map == null) return "";
+        Object value = map.get("value");
+        return value == null ? "" : value.toString();
+    }
+
+    private static int parseIntOrDefault(String value, int fallback) {
+        try {
+            return Integer.parseInt(value == null ? "" : value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     public static String removeQemuSystem(String params) {
@@ -442,12 +473,14 @@ public class StartVM {
                 params += "unix:" + Config.getLocalVNCSocketPath() + (MainSettingsManager.getVncLosslessQuality(context) ? ",lossy=off" : "");
 
                 if (QemuManager.isSupportSetRefreshRate(context))
-                    params += ",refresh-rate=" + ((context instanceof Activity activity) ? QemuManager.getAppropriateRefreshRate(activity, mainParams, DeviceUtils.getMaxRefreshRate(activity)) : Integer.parseInt(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context))));
+                    params += ",refresh-rate=" + ((context instanceof Activity activity) ? QemuManager.getAppropriateRefreshRate(activity, mainParams, DeviceUtils.getMaxRefreshRate(activity)) : parseIntOrDefault(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context)), 60));
             }
 
             params += " -monitor vc";
         } else if (MainSettingsManager.getVmUi(context).equals("SPICE")) {
-            params += "-spice port=6999,disable-ticketing=on";
+            // SPICE has no ticketing here, so it must not listen on every interface: that would
+            // give anyone on the network an unauthenticated console.
+            params += "-spice port=6999,disable-ticketing=on,addr=" + Config.defaultVNCHost;
         } else if (MainSettingsManager.getVmUi(context).equals("X11")) {
             params += "-display ";
             params += MainSettingsManager.getUseSdl(context) ? "sdl" : "gtk";

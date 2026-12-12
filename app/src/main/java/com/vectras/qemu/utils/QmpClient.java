@@ -22,7 +22,8 @@ public class QmpClient {
 	public static boolean allow_external = false;
 
 	public synchronized static String sendCommand(String command) {
-		String response = null;
+		// Never null: every caller treats the result as text (isSuccess(), contains(), trim()).
+		String response = "";
 		int trial=0;
 		Socket pingSocket = null;
 		LocalSocket localSocket = null;
@@ -58,7 +59,7 @@ public class QmpClient {
 
 			sendRequest(out, command);
 			trial=0;
-			while((response = getResponse(in)).equals("") && trial < 10){
+			while((response = getResponse(in)).isEmpty() && trial < 10){
 				Thread.sleep(1000);
 				trial++;
 			}
@@ -77,10 +78,22 @@ public class QmpClient {
 			try {
 				if (in != null)
 					in.close();
+			} catch (IOException e) {
+				e.printStackTrace();
+			}
+			// Both sockets have to be closed here. The local one was never closed at all, and the
+			// TCP one was skipped whenever closing the reader threw, so every QMP call leaked a
+			// file descriptor until the socket table ran out.
+			try {
 				if (pingSocket != null)
 					pingSocket.close();
 			} catch (IOException e) {
-				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+			try {
+				if (localSocket != null)
+					localSocket.close();
+			} catch (IOException e) {
 				e.printStackTrace();
 			}
 

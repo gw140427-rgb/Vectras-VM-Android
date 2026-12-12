@@ -164,11 +164,12 @@ public class Terminal2 {
 
                 addToLogs(command, e.getMessage());
             } finally {
-                if (progressDialog != null) {
-                    new Handler(Looper.getMainLooper()).post(() -> {
-                        progressDialog.reset();
-                        progressDialog = null;
-                    });
+                // Keep our own reference: the field can be cleared by the posted reset before this
+                // runnable reaches the main thread, which used to throw a NullPointerException.
+                final ProgressDialog dialogToClose = progressDialog;
+                progressDialog = null;
+                if (dialogToClose != null) {
+                    new Handler(Looper.getMainLooper()).post(dialogToClose::reset);
                 }
             }
         };
@@ -183,6 +184,9 @@ public class Terminal2 {
     private resultData startProcess(String command, Process process, Terminal2Callback callback) {
         resultData data = new resultData();
         AtomicInteger exitCode = new AtomicInteger();
+        // A failure while reading the output leaves the exit code at its default of 0, which would
+        // report the command as successful. This flag tells the two cases apart.
+        boolean finished = false;
 
         int MAX_LOG_SIZE = 200_000; // ~200KB text
         StringBuilder output = new StringBuilder();
@@ -206,16 +210,23 @@ public class Terminal2 {
                     output.delete(0, output.length() - MAX_LOG_SIZE);
                 }
 
-                if (progressDialog != null) {
+                final ProgressDialog dialog = progressDialog;
+                if (dialog != null) {
                     String finalLine = line;
-                    new Handler(Looper.getMainLooper()).post(() -> progressDialog.setText(finalLine));
+                    // setText() is a no-op once the dialog has been reset, so this is safe on the
+                    // main thread even when the run finished in the meantime.
+                    new Handler(Looper.getMainLooper()).post(() -> dialog.setText(finalLine));
                 }
             }
 
             try {
                 exitCode.set(process.waitFor());
+                finished = true;
             } catch (InterruptedException e) {
+                // The command is still running: stop it instead of leaving an orphan process behind.
+                process.destroy();
                 exitCode.set(ERROR);
+                Thread.currentThread().interrupt();
             }
             data.status = exitCode.get();
 
@@ -223,6 +234,10 @@ public class Terminal2 {
         } catch (Exception e) {
             output.append(e.getMessage());
             Log.e(TAG, "streamLog: ", e);
+            if (!finished) {
+                exitCode.set(ERROR);
+                process.destroy();
+            }
         }
 
         data.status = exitCode.get();

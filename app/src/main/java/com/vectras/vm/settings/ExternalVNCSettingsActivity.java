@@ -104,9 +104,20 @@ public class ExternalVNCSettingsActivity extends AppCompatActivity {
                 binding.cvCopyport.setVisibility(View.VISIBLE);
         }
 
-        int result = Integer.parseInt(display) + 5900;
+        // This runs on every keystroke, so the field can hold a partial value such as "-" or "1:".
+        int displayNumber;
+        try {
+            displayNumber = Integer.parseInt(display.trim());
+        } catch (NumberFormatException e) {
+            binding.tilDisplay.setError(getString(R.string.you_need_to_set_a_number_for_the_display));
+            if (binding.cvCopyport.getVisibility() == View.VISIBLE)
+                binding.cvCopyport.setVisibility(View.GONE);
+            return;
+        }
 
-        if (result > 65535) {
+        int result = displayNumber + 5900;
+
+        if (result > 65535 || displayNumber < 0) {
             binding.tilDisplay.setError(getString(R.string.need_to_set_smaller_screen_number));
             if (binding.cvCopyport.getVisibility() == View.VISIBLE)
                 binding.cvCopyport.setVisibility(View.GONE);

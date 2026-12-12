@@ -91,20 +91,46 @@ public class RunCommandService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         // Run again in case service is already started and onCreate() is not called
         runStartForeground();
-            Uri programUri = new Uri.Builder().scheme("com.termux.file").path(parsePath(intent.getStringExtra(RUN_COMMAND_PATH))).build();
 
-            Intent execIntent = new Intent(TermuxService.ACTION_EXECUTE, programUri);
-            execIntent.setClass(this, TermuxService.class);
-            execIntent.putExtra(TermuxService.EXTRA_ARGUMENTS, intent.getStringArrayExtra(RUN_COMMAND_ARGUMENTS));
-            execIntent.putExtra(TermuxService.EXTRA_CURRENT_WORKING_DIRECTORY, parsePath(intent.getStringExtra(RUN_COMMAND_WORKDIR)));
-            execIntent.putExtra(TermuxService.EXTRA_EXECUTE_IN_BACKGROUND, intent.getBooleanExtra(RUN_COMMAND_BACKGROUND, false));
+        // The service is exported, so only run a command when the user turned that on in
+        // termux.properties. Without this check any app on the device could ask for a command.
+        if (intent == null) {
+            runStopForeground();
+            return Service.START_NOT_STICKY;
+        }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                this.startForegroundService(execIntent);
-            } else {
-                this.startService(execIntent);
-            }
+        if (!RUN_COMMAND_ACTION.equals(intent.getAction())) {
+            Log.w("termux", "RunCommandService: ignored an intent with an unknown action.");
+            runStopForeground();
+            return Service.START_NOT_STICKY;
+        }
 
+        if (!allowExternalApps()) {
+            Log.w("termux", "RunCommandService: allow-external-apps is not enabled, ignoring the request.");
+            runStopForeground();
+            return Service.START_NOT_STICKY;
+        }
+
+        String commandPath = parsePath(intent.getStringExtra(RUN_COMMAND_PATH));
+        if (commandPath == null || commandPath.isEmpty()) {
+            Log.w("termux", "RunCommandService: the request did not name a command.");
+            runStopForeground();
+            return Service.START_NOT_STICKY;
+        }
+
+        Uri programUri = new Uri.Builder().scheme("com.termux.file").path(commandPath).build();
+
+        Intent execIntent = new Intent(TermuxService.ACTION_EXECUTE, programUri);
+        execIntent.setClass(this, TermuxService.class);
+        execIntent.putExtra(TermuxService.EXTRA_ARGUMENTS, intent.getStringArrayExtra(RUN_COMMAND_ARGUMENTS));
+        execIntent.putExtra(TermuxService.EXTRA_CURRENT_WORKING_DIRECTORY, parsePath(intent.getStringExtra(RUN_COMMAND_WORKDIR)));
+        execIntent.putExtra(TermuxService.EXTRA_EXECUTE_IN_BACKGROUND, intent.getBooleanExtra(RUN_COMMAND_BACKGROUND, false));
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            this.startForegroundService(execIntent);
+        } else {
+            this.startService(execIntent);
+        }
 
         runStopForeground();
 

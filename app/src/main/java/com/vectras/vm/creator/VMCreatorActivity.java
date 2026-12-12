@@ -331,29 +331,46 @@ public class VMCreatorActivity extends AppCompatActivity {
                 // Always start from a clean configuration: "current" is static and otherwise still
                 // holds the values of the VM that was created or edited before.
                 setDefault();
-                if (!Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
-                    current.itemExtra = VmFileManager.textMarkToPath(this, vmID, Objects.requireNonNull(getIntent().getStringExtra("romextra")));
+                if (!extra("romextra").isEmpty()) {
+                    current.itemExtra = VmFileManager.textMarkToPath(this, vmID, extra("romextra"));
                 }
 
                 binding.title.setText(getIntent().getStringExtra("romname"));
 
-                if (getIntent().hasExtra("romicon") && !Objects.requireNonNull(getIntent().getStringExtra("romicon")).isEmpty()) {
-                    handleThumbnail(Uri.parse(getIntent().getStringExtra("romicon")));
+                if (!extra("romicon").isEmpty()) {
+                    handleThumbnail(Uri.parse(extra("romicon")));
                 }
 
-                if (Objects.requireNonNull(getIntent().getStringExtra("romfilename")).endsWith(".cvbi")) {
+                String romName = extra("romfilename");
+                String romPath = extra("rompath");
+
+                if (romName.endsWith(".cvbi")) {
                     importRom(
                             getIntent().hasExtra("romuri") ?
                                     Uri.parse(getIntent().getStringExtra("romuri")) :
-                                    null, Objects.requireNonNull(getIntent().getStringExtra("rompath")),
-                            Objects.requireNonNull(getIntent().getStringExtra("romfilename")));
+                                    null, romPath,
+                            romName);
                 } else {
                     addromnowdone = true;
-                    if (!Objects.requireNonNull(getIntent().getStringExtra("rompath")).isEmpty()) {
-                        handleDiskFile(Uri.fromFile(new File((Objects.requireNonNull(getIntent().getStringExtra("rompath"))))), false);
+                    // A path that is not a file cannot be used as the disk; the content URI is then
+                    // the only way to read the file the user dropped or picked.
+                    if (!romPath.isEmpty() && new File(romPath).isFile()) {
+                        handleDiskFile(Uri.fromFile(new File(romPath)), false);
+                    } else if (getIntent().hasExtra("romuri")) {
+                        handleDiskFile(Uri.parse(extra("romuri")), false);
+                    } else if (!romPath.isEmpty()) {
+                        DialogUtils.oneDialog(this,
+                                getString(R.string.oops),
+                                getString(R.string.invalid_file_path_content),
+                                getString(R.string.ok),
+                                true,
+                                R.drawable.warning_48px,
+                                true,
+                                this::finish,
+                                null);
                     }
-                    if (!Objects.requireNonNull(getIntent().getStringExtra("addtodrive")).isEmpty()) {
-                        current.itemPath =  VmFileManager.getPath(vmID, getIntent().getStringExtra("romfilename"));
+                    if (!extra("addtodrive").isEmpty()) {
+                        current.itemPath = VmFileManager.getPath(vmID, romName);
                     } else {
                         current.itemPath = "";
                     }
@@ -596,6 +613,16 @@ public class VMCreatorActivity extends AppCompatActivity {
 
         // TCG (multi-threaded) : TCG (single-threaded)
         current.accel = DeviceUtils.is64bit() ? 2 : 1;
+    }
+
+    /**
+     * Reads a string extra. Callers used to wrap getStringExtra() in Objects.requireNonNull(), so a
+     * caller that omitted one of the import extras crashed the screen instead of just leaving the
+     * field empty.
+     */
+    private String extra(String key) {
+        String value = getIntent().getStringExtra(key);
+        return value == null ? "" : value;
     }
 
     private void checkVMID() {
@@ -967,22 +994,25 @@ public class VMCreatorActivity extends AppCompatActivity {
                     //Error code: CR_CVBI2
                     if (getIntent().hasExtra("addromnow") && !addromnowdone) {
                         addromnowdone = true;
-                        if (Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
+                        if (extra("romextra").isEmpty()) {
                             setDefault();
                             current.itemPath = _getDiskFile;
                         } else {
-                            if (Objects.requireNonNull(getIntent().getStringExtra("romextra")).contains(Objects.requireNonNull(getIntent().getStringExtra("finalromfilename")))) {
-                                current.itemExtra = Objects.requireNonNull(getIntent().getStringExtra("romextra")).replaceAll(Objects.requireNonNull(getIntent().getStringExtra("finalromfilename")), "\"" + _getDiskFile + "\"");
+                            // "finalromfilename" is only sent by some entry points; without it the
+                            // placeholder in the extra parameters is expanded by textMarkToPath().
+                            String finalRomFileName = extra("finalromfilename");
+                            if (!finalRomFileName.isEmpty() && extra("romextra").contains(finalRomFileName)) {
+                                current.itemExtra = extra("romextra").replace(finalRomFileName, java.util.regex.Matcher.quoteReplacement("\"" + _getDiskFile + "\""));
                             } else {
                                 current.itemPath = _getDiskFile;
-                                current.itemExtra = VmFileManager.textMarkToPath(this, vmID, Objects.requireNonNull(getIntent().getStringExtra("romextra")));
+                                current.itemExtra = VmFileManager.textMarkToPath(this, vmID, extra("romextra"));
                             }
                         }
 
                         binding.title.setText(getIntent().getStringExtra("romname"));
 
-                        if (getIntent().hasExtra("romicon") && !Objects.requireNonNull(getIntent().getStringExtra("romicon")).isEmpty()) {
-                            handleThumbnail(Uri.parse(getIntent().getStringExtra("romicon")));
+                        if (!extra("romicon").isEmpty()) {
+                            handleThumbnail(Uri.parse(extra("romicon")));
                         }
                     } else {
                         if (current.itemExtra.isEmpty()) setDefault();

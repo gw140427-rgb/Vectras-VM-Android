@@ -205,7 +205,9 @@ public class FirmwareConfigsDialog extends BottomSheetDialogFragment {
                 ? getString(R.string.tpm_available_note)
                 : getString(R.string.tpm_unavailable));
 
-        if (isArm64()) {
+        // ARM64 boots from QEMU_EFI, but custom firmware is a valid choice on that machine too.
+        // Resetting it here turned a saved custom mode back into UEFI every time the dialog opened.
+        if (isArm64() && getFirmwareMode() != MODE_CUSTOM) {
             configs.isUseDefaultBios = true;
             configs.isUseUefi = true;
         }
@@ -229,7 +231,7 @@ public class FirmwareConfigsDialog extends BottomSheetDialogFragment {
 
         binding.cbvTpm.setChecked(TpmManager.isAvailable(requireContext()) && configs.tpm);
 
-        if (isArm64()) {
+        if (isArm64() && getFirmwareMode() != MODE_CUSTOM) {
             // Firmware is fixed for the ARM machine; the picker only offers UEFI and custom args.
             binding.sbvFirmware.setSubtitle(getString(R.string.firmware_uefi));
         }
@@ -244,6 +246,10 @@ public class FirmwareConfigsDialog extends BottomSheetDialogFragment {
     }
 
     private void save() {
+        // onDismiss and onPause can run after the fragment let go of its activity; requireContext()
+        // throws IllegalStateException then, and the binding is already gone as well.
+        if (!isAdded() || binding == null) return;
+
         configs.isShowBootMenu = binding.cbvShowbootmenu.isChecked();
 
         if (TpmManager.isAvailable(requireContext())) {

@@ -252,6 +252,7 @@
     <string name="command_are_not_allowed_to_contain_multiple_lines">명령에는 여러 줄을 포함할 수 없습니다.</string>
     <string name="command_are_not_allowed_to_contain_semicolons">명령에는 \";\"를 포함할 수 없습니다.</string>
     <string name="command_are_not_allowed_to_contain_vertical_bars">명령에는 \"|\"를 포함할 수 없습니다.</string>
+    <string name="command_are_not_allowed_to_contain_shell_syntax">명령에는 명령 치환·리다이렉션($, `, &lt;, &gt;)을 포함할 수 없습니다.</string>
     <string name="reason">이유</string>
     <string name="size_too_large_try_qcow2_format">크기가 너무 큽니다. QCOW2 형식을 사용해 보세요.</string>
     <string name="disclaimer_when_using_rom">이 ROM의 파일 또는 이 ROM에 포함된 파일을 어떤 방식으로든 사용하면, 사용자에게 발생할 수 있는 의도치 않은 문제에 대해 우리(NeoVM 개발자 또는 기여자)와 이 ROM 또는 파일의 제작자는 책임지지 않는다는 데 동의하는 것입니다. 다만 이 ROM 또는 파일의 제작자가 사용자나 다른 사람에게 고의로 해를 끼치려 했다는 사실이 확인되면 해당 제작자가 책임을 집니다. 또한 이 ROM에 포함된 운영 체제의 소유자 및 제공자의 약관과 정책에 동의한다는 뜻이기도 합니다.</string>
@@ -753,6 +754,7 @@
     <string name="auto_start_disabled_button">끄기</string>
     <string name="ssh_forwarding">SSH 포트 포워딩</string>
     <string name="ssh_forwarding_note">호스트 포트를 게스트 22번 포트로 연결해 이 기기에서 접속할 수 있게 합니다.</string>
+    <string name="ssh_forwarding_restart_required">포트 포워딩은 QEMU 실행 명령에 포함되기 때문에, 이 변경은 다음에 VM을 시작할 때 적용돼요. 그때까지 실행 중인 VM은 기존 설정을 그대로 사용해요.</string>
     <string name="ssh_forwarding_on">SSH 포워딩: 켜짐</string>
     <string name="ssh_forwarding_off">SSH 포워딩: 꺼짐</string>
     <string name="ssh_connect">SSH로 접속</string>
@@ -780,6 +782,7 @@
     <string name="tpm_available_note">이 VM과 함께 swtpm을 실행합니다. 윈도우 11은 TPM 2.0이 필요합니다.</string>
     <string name="qemu_diagnosis">QEMU가 왜 꺼졌나요?</string>
     <string name="qemu_diagnosis_no_log">아직 실행 로그가 없어요.</string>
+    <string name="qemu_diagnosis_no_cause">로그에서 알려진 원인을 찾지 못했어요. 아래는 원본 출력이에요.</string>
     <string name="diagnosis_memory">메모리 부족: VM이 기기가 줄 수 있는 것보다 많은 RAM을 요청했습니다.</string>
     <string name="diagnosis_disk_missing">디스크/ISO 파일 없음: VM 설정의 경로가 없는 파일을 가리킵니다.</string>
     <string name="diagnosis_port_in_use">포트 충돌: 다른 앱이나 VM이 포워딩 포트를 쓰고 있습니다.</string>

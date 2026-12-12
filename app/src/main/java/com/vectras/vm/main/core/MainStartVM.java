@@ -442,7 +442,7 @@ public class MainStartVM {
                                     if (activity != null) {
                                         activity.runOnUiThread(() -> DialogUtils.oneDialog(context,
                                                 context.getString(R.string.vnc_server),
-                                                context.getString(R.string.running_vm_with_vnc_server_content) + " " + (Integer.parseInt(MainSettingsManager.getVncExternalDisplay(context)) + 5900) + ".",
+                                                context.getString(R.string.running_vm_with_vnc_server_content) + " " + getExternalVncPort(context) + ".",
                                                 R.drawable.cast_24px
                                         ));
                                     }

@@ -1,6 +1,7 @@
 package com.vectras.vm.manager;
 
 import android.content.Context;
+import android.util.Log;
 
 import com.vectras.qemu.MainSettingsManager;
 import com.vectras.vm.settings.ItemSettingsSelector;
@@ -20,6 +21,8 @@ public class QemuManager {
         return currentArch.equals(MainSettingsManager.X86_64_ARCH) || currentArch.equals(MainSettingsManager.I386_ARCH);
     }
 
+    private static final String TAG = "QemuManager";
+
     public static int getAppropriateRefreshRate(Context context, String params, int max) {
         int result = DEFAULT_REFRESH_RATE;
 
@@ -30,7 +33,14 @@ public class QemuManager {
                 || params.contains("-vga qxl")
                 || params.contains(" qxl-vga")) result = 75;
 
-        int refreshRateSetting = Integer.parseInt(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context)));
+        // A stored setting can hold an index this build no longer offers, so a bad value must not
+        // crash the VM start; the default stays in place instead.
+        int refreshRateSetting = DEFAULT_REFRESH_RATE;
+        try {
+            refreshRateSetting = Integer.parseInt(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context)).trim());
+        } catch (RuntimeException e) {
+            Log.d(TAG, "getAppropriateRefreshRate: using the default refresh rate: " + e);
+        }
 
         result = Math.min(result, refreshRateSetting);
 

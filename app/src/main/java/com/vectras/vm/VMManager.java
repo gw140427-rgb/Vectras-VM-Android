@@ -831,31 +831,47 @@ public class VMManager {
         moveAllBrokenVMRecycleBin();
     }
 
+    /**
+     * Screens a QEMU command line that came from outside the app (an intent extra or a stored
+     * command) before it is handed to the shell that runs the VM.
+     */
     public static boolean isthiscommandsafe(@NonNull String _command, Context _context) {
         Log.d("VMManager.isthiscommandsafe", _command);
 
-        if (_command.startsWith("qemu")) {
-            if (!_command.contains("&")) {
-                if (!_command.contains("\n")) {
-                    if (!_command.contains(";")) {
-                        if (!_command.contains("|")) {
-                            return true;
-                        } else {
-                            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_vertical_bars);
-                        }
-                    } else {
-                        latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_semicolons);
-                    }
-                } else {
-                    latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_multiple_lines);
-                }
-            } else {
-                latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_amp);
-            }
-        } else {
+        if (!_command.startsWith("qemu")) {
             latestUnsafeCommandReason = _context.getString(R.string.not_the_command_to_run_qemu);
+            return false;
         }
-        return false;
+
+        if (_command.contains("&")) {
+            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_amp);
+            return false;
+        }
+
+        if (_command.contains("\n") || _command.contains("\r")) {
+            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_multiple_lines);
+            return false;
+        }
+
+        if (_command.contains(";")) {
+            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_semicolons);
+            return false;
+        }
+
+        if (_command.contains("|")) {
+            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_vertical_bars);
+            return false;
+        }
+
+        // Command substitution and redirection were not covered before, so "$(...)", a backtick or
+        // "> /some/file" went straight through this check and ran in the shell.
+        if (_command.contains("$") || _command.contains("`")
+                || _command.contains(">") || _command.contains("<")) {
+            latestUnsafeCommandReason = _context.getString(R.string.command_are_not_allowed_to_contain_shell_syntax);
+            return false;
+        }
+
+        return true;
     }
 
     public static boolean isthiscommandsafeimg(@NonNull String _command, Context _context) {
@@ -994,8 +1010,13 @@ public class VMManager {
     }
 
     public static boolean deleteMigrate() {
-        FileUtils.delete(VmFileManager.getPath(Config.vmID, VmFileManager.COMPILED_BATERRY_ACPI_FILE_NAME));
-        FileUtils.delete(VmFileManager.getPath(Config.vmID, VmFileManager.COMPILED_WIFI_CARD_ACPI_FILE_NAME));
+        // The compiled ACPI tables live in the VM's temp folder, not in its own folder, so the old
+        // paths deleted nothing and left the stale files behind.
+        Context context = VectrasApp.getContext();
+        if (context != null) {
+            FileUtils.delete(VmFileManager.getCompiledBatteryAcpi(context, Config.vmID));
+            FileUtils.delete(VmFileManager.getCompiledWifiCardAcpi(context, Config.vmID));
+        }
         return FileUtils.delete(new File(VmFileManager.getSnapshotBin(Config.vmID)));
     }
 
