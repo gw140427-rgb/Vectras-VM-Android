@@ -2,6 +2,7 @@ package com.vectras.vm;
 
 import android.app.Activity;
 import android.content.Context;
+import android.system.Os;
 import android.util.Log;
 
 import com.vectras.qemu.Config;
@@ -26,35 +27,66 @@ import com.vectras.vm.utils.DeviceUtils;
 import com.vectras.vm.utils.FileUtils;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class StartVM {
     public static String cache;
     private static DataMainRoms vmConfigs;
 
+    /**
+     * The boot snapshot the most recently generated command loads with {@code -loadvm}, if any.
+     * It is only remembered here, never cleared: the setting is consumed by
+     * {@link #consumePendingBootSnapshot(String, String)} once that command is confirmed to
+     * have started, so a failed start (bad snapshot, unsafe command, migration error) keeps
+     * {@code bootSnapshot} for the next attempt instead of silently dropping it.
+     */
+    private static String pendingBootSnapshotVmId;
+    private static String pendingBootSnapshotTag;
+
     public static String env(Activity activity, DataMainRoms vmData) {
         if (VMManager.isVMRunning(activity, vmData.vmID)) return "";
 
         vmConfigs = vmData;
+        forgetPendingBootSnapshotIfCleared(vmData);
 
         // The snapshot of the VM that is being started, not of the VM that ran last.
-        if (VMManager.isNeedLoadMigrate() && FileUtils.isFileExists(VmFileManager.getSnapshotSh(vmConfigs.vmID))) {
+        if (VMManager.isNeedLoadMigrate(vmConfigs.vmID) && FileUtils.isFileExists(VmFileManager.getSnapshotSh(vmConfigs.vmID))) {
             String snapshotParams = FileUtils.readAFile(VmFileManager.getSnapshotSh(vmConfigs.vmID)).replace("\n", "");
             if (VMManager.isthiscommandsafe(snapshotParams, activity)) {
                 snapshotParams = removeQemuSystem(snapshotParams);
                 snapshotParams = removeQmpParams(snapshotParams);
                 snapshotParams = removeDisplayParams(snapshotParams);
+                // The saved command carries the SSH port, TPM socket and boot snapshot of the
+                // previous run; none of them may come back as-is. Strip them and re-insert
+                // what the current configuration asks for.
+                snapshotParams = removeHostfwdParams(snapshotParams);
+                snapshotParams = removeTpmParams(snapshotParams);
+                snapshotParams = removeLoadvmParams(snapshotParams);
+                snapshotParams = withCurrentHostfwd(snapshotParams);
+
+                String tpmArgs = tpmQemuArgsIfReady(activity);
+                if (!tpmArgs.isEmpty()) snapshotParams += " " + tpmArgs;
+
+                if (SnapshotManager.isBootSnapshotSet(vmConfigs)) {
+                    snapshotParams += " -loadvm " + shellQuote(SnapshotManager.normalizeTag(vmConfigs.bootSnapshot));
+                    rememberPendingBootSnapshot();
+                }
+
+                snapshotParams = ensureAcpiTables(activity, snapshotParams);
+
                 snapshotParams = getQmpParams() + " " + snapshotParams;
                 snapshotParams = QemuManager.getQemuExecutableFile(activity) + " " + snapshotParams;
                 snapshotParams += " " + getDisplayParams(activity, vmConfigs.itemExtra);
                 if (!snapshotParams.contains("-incoming defer"))
                     snapshotParams += " -incoming defer";
-                Log.d("StartVM.env", snapshotParams);
-
-                FileUtils.copyFile(VmFileManager.getPath(vmConfigs.vmID, VmFileManager.COMPILED_BATERRY_ACPI_FILE_NAME), VmFileManager.getTempPath(activity, vmConfigs.vmID));
-                FileUtils.copyFile(VmFileManager.getPath(vmConfigs.vmID, VmFileManager.COMPILED_WIFI_CARD_ACPI_FILE_NAME), VmFileManager.getTempPath(activity, vmConfigs.vmID));
+                // Never log the display part: it can carry the VNC secret.
+                Log.d("StartVM.env", removeDisplayParams(snapshotParams));
 
                 return snapshotParams;
             }
@@ -160,8 +192,12 @@ public class StartVM {
             String netDevParams = "user,id=" + netDevId;
             if (vmData.sshForward) {
                 // One tap SSH: forward a host port to the guest SSH server. The port is moved
-                // forward when another app already listens on it, so the boot never fails for it.
-                netDevParams += ",hostfwd=tcp:127.0.0.1:" + SshManager.resolvePort(vmData.sshPort) + "-:22";
+                // forward when another app already listens on it, so the boot never fails for
+                // it. A non-positive result means no free port was found: boot without the
+                // forward instead of handing QEMU an invalid hostfwd.
+                int sshPort = SshManager.resolvePort(vmData.sshPort);
+                if (sshPort > 0)
+                    netDevParams += ",hostfwd=tcp:127.0.0.1:" + sshPort + "-:22";
             }
 
             networkParams = " -device " + network + ",netdev=" + netDevId + " -netdev " + netDevParams;
@@ -184,7 +220,7 @@ public class StartVM {
                     " -audiodev wav,id=" +
                     audioDevId +
                     ",out.frequency=48000,path=" +
-                    shellQuote(VmFileManager.getAudioRaw(VectrasApp.getContext(), vmConfigs.vmID));
+                    qemuValue(VmFileManager.getAudioRaw(VectrasApp.getContext(), vmConfigs.vmID));
         }
 
         String bootFromParams = selectorValue(VMCreatorSelector.getBootFrom(activity, vmData.bootFrom));
@@ -210,13 +246,11 @@ public class StartVM {
             vmConfigs.isUseLocalTime = false;
         }
 
-        String filesDir = activity.getFilesDir().getAbsolutePath();
-
         String[] qemu = new String[0];
 
         String bios = "";
 
-        String finalextra = extras;
+        String finalextra = extras == null ? "" : extras;
 
         ArrayList<String> params = new ArrayList<>(Arrays.asList(qemu));
 
@@ -237,22 +271,25 @@ public class StartVM {
 
             String cdrom = "";
             String hdd0;
-            String hdd1;
 
-            if (!img.isEmpty()) {
+            boolean mainDiskOnIde = false;
+            if (img != null && !img.isEmpty()) {
                 if (ifType.isEmpty()) {
                     hdd0 = "-hda";
                     hdd0 += " " + shellQuote(img);
+                    mainDiskOnIde = true;
                 } else {
                     hdd0 = "-drive";
                     hdd0 += " media=disk";
                     hdd0 += ",if=" + ifType;
-                    hdd0 += ",file=" + shellQuote(img);
+                    hdd0 += ",file=" + qemuValue(img);
+                    mainDiskOnIde = ifType.equals("ide");
 
                     if ((MainSettingsManager.getArch(activity).equals("ARM64") && ifType.equals("ide")) || MainSettingsManager.getArch(activity).equals("PPC")) {
                         hdd0 = "-drive";
                         hdd0 += " media=disk";
-                        hdd0 += ",file=" + shellQuote(img);
+                        hdd0 += ",file=" + qemuValue(img);
+                        mainDiskOnIde = true;
                     }
                 }
                 params.add(hdd0);
@@ -261,10 +298,15 @@ public class StartVM {
             if (notEmpty(vmConfigs.hd1)) {
                 hdd0 = "-drive";
                 hdd0 += " media=disk";
-                hdd0 += ",file=" + shellQuote(vmConfigs.hd1);
+                hdd0 += ",index=" + (mainDiskOnIde ? 1 : 0);
+                hdd0 += ",file=" + qemuValue(vmConfigs.hd1);
 
                 params.add(hdd0);
             }
+
+            // IDE CD-ROM slots are index 2 and 3; a -cdrom in the extra parameters already
+            // takes the first one. Allocate from here so two CDs never share an index.
+            int nextCdromIndex = finalextra.contains("-cdrom ") ? 3 : 2;
 
             if (notEmpty(vmConfigs.imgCdrom)) {
                 if (MainSettingsManager.getArch(activity).equals("ARM64")) {
@@ -273,18 +315,21 @@ public class StartVM {
                     cdrom += " -device";
                     cdrom += " usb-storage,bus=usbopticaldiscreader0.0,drive=cdromdrive0";
                     cdrom += " -drive";
-                    cdrom += " if=none,id=cdromdrive0,format=raw,media=cdrom,file=" + shellQuote(vmConfigs.imgCdrom);
+                    cdrom += " if=none,id=cdromdrive0,format=raw,media=cdrom,file=" + qemuValue(vmConfigs.imgCdrom);
                 } else {
-                    if (!extras.contains("-cdrom ")) {
+                    if (!finalextra.contains("-cdrom ")) {
                         cdrom = "-cdrom";
                         cdrom += " " + shellQuote(vmConfigs.imgCdrom);
-                    } else {
+                        nextCdromIndex = 3;
+                    } else if (nextCdromIndex <= 3) {
                         cdrom = "-drive";
-                        cdrom += " media=cdromdrive1";
-                        cdrom += ",file=" + shellQuote(vmConfigs.imgCdrom);
+                        cdrom += " media=cdrom,index=" + nextCdromIndex++;
+                        cdrom += ",file=" + qemuValue(vmConfigs.imgCdrom);
+                    } else {
+                        Log.w("StartVM.env", "No free IDE slot for the first CD-ROM, skipping it.");
                     }
                 }
-                params.add(cdrom);
+                if (!cdrom.isEmpty()) params.add(cdrom);
             }
 
             if (notEmpty(vmConfigs.cdrom1)) {
@@ -297,68 +342,84 @@ public class StartVM {
                     cdromParams += " -device";
                     cdromParams += " usb-storage,bus=" + controllerId + ".0,drive=cdromdrive1";
                     cdromParams += " -drive";
-                    cdromParams += " if=none,id=cdromdrive1,format=raw,media=cdrom,file=" + shellQuote(vmConfigs.cdrom1);
-                } else {
+                    cdromParams += " if=none,id=cdromdrive1,format=raw,media=cdrom,file=" + qemuValue(vmConfigs.cdrom1);
+                } else if (nextCdromIndex <= 3) {
                     cdromParams = "-drive";
-                    cdromParams += " media=cdromdrive1";
-                    cdromParams += ",file=" + shellQuote(vmConfigs.cdrom1);
+                    cdromParams += " media=cdrom,index=" + nextCdromIndex++;
+                    cdromParams += ",file=" + qemuValue(vmConfigs.cdrom1);
+                } else {
+                    cdromParams = "";
+                    Log.w("StartVM.env", "No free IDE slot for the second CD-ROM, skipping it.");
                 }
-                params.add(cdromParams);
-            }
-
-            File hdd1File = new File(filesDir + "/data/Vectras/hdd1.qcow2");
-
-            if (hdd1File.exists()) {
-                hdd1 = "-drive";
-                hdd1 += " media=disk";
-                hdd1 += ",file=" + shellQuote(hdd1File.getPath());
-
-                params.add(hdd1);
+                if (!cdromParams.isEmpty()) params.add(cdromParams);
             }
 
             if (notEmpty(vmConfigs.fda) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,file=" + shellQuote(vmConfigs.fda));
+                params.add("-drive if=floppy,index=0,file=" + qemuValue(vmConfigs.fda));
             }
 
             if (notEmpty(vmConfigs.fdb) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,file=" + shellQuote(vmConfigs.fdb));
+                params.add("-drive if=floppy,index=1,file=" + qemuValue(vmConfigs.fdb));
             }
 
             if (vmConfigs.sharedFolder) {
                 String driveParams = "-drive ";
                 driveParams += "file=fat:rw:"; //Disk Drives are always Read/Write
-                driveParams += shellQuote(AppConfig.sharedFolder) + ",format=raw";
+                driveParams += qemuValue(AppConfig.sharedFolder) + ",format=raw";
                 params.add(driveParams);
             }
 
             if (vmConfigs.isUseDefaultBios) {
-                extractFirmware(activity);
+                boolean firmwareReady = extractFirmware(activity);
 
-                if (MainSettingsManager.getArch(activity).equals("PPC")) {
-                    bios = "-L ";
-                    bios += "pc-bios";
+                // Only hand QEMU a firmware argument when the file is really there: a
+                // missing BIOS/pflash file otherwise kills the boot with no explanation.
+                if (!firmwareReady) {
+                    // Extraction could not provide the firmware this VM needs: add no
+                    // -bios/-L/pflash argument instead of pointing QEMU at a missing file.
+                    Log.w("StartVM.env", "Firmware extraction failed, starting without a firmware argument.");
+                } else if (MainSettingsManager.getArch(activity).equals("PPC")) {
+                    String pcBiosDir = AppConfig.basefiledir + "pc-bios";
+                    if (new File(pcBiosDir).isDirectory()) {
+                        bios = "-L " + shellQuote(pcBiosDir);
+                    } else {
+                        Log.w("StartVM.env", "pc-bios directory not found at " + pcBiosDir + ", using the QEMU default search path.");
+                    }
                 } else if (MainSettingsManager.getArch(activity).equals("ARM64")) {
-                    if (!FileUtils.isFileExists(VmFileManager.getPath(vmConfigs.vmID, "QEMU_VARS.img")))
+                    String codePath = AppConfig.basefiledir + "QEMU_EFI.img";
+                    String varsPath = VmFileManager.getPath(vmConfigs.vmID, "QEMU_VARS.img");
+
+                    if (!FileUtils.isFileExists(varsPath) && FileUtils.isFileExists(AppConfig.basefiledir + "QEMU_VARS.img"))
                         FileUtils.copyFile(AppConfig.basefiledir + "QEMU_VARS.img", VmFileManager.getPath(vmConfigs.vmID));
 
-                    bios = "-drive ";
-                    bios += "file=" + AppConfig.basefiledir + "QEMU_EFI.img,format=raw,readonly=on,if=pflash";
-                    bios += " -drive ";
-                    bios += "file=" + VmFileManager.getPath(vmConfigs.vmID, "QEMU_VARS.img") + ",format=raw,if=pflash";
+                    if (FileUtils.isFileExists(codePath) && FileUtils.isFileExists(varsPath)) {
+                        bios = "-drive file=" + qemuValue(codePath) + ",format=raw,readonly=on,if=pflash";
+                        bios += " -drive file=" + qemuValue(varsPath) + ",format=raw,if=pflash";
+                    } else {
+                        Log.w("StartVM.env", "ARM64 UEFI firmware missing (code=" + codePath + ", vars=" + varsPath + "), starting without pflash.");
+                    }
                 } else if (vmConfigs.isUseUefi) {
                     String codeFile = "edk2-" + MainSettingsManager.getArch(activity).toLowerCase() + "-code.fd";
                     String varsFile = "edk2-" + MainSettingsManager.getArch(activity).toLowerCase() + "-vars.fd";
+                    String codePath = AppConfig.basefiledir + codeFile;
+                    String varsPath = VmFileManager.getPath(vmConfigs.vmID, varsFile);
 
-                    if (!FileUtils.isFileExists(VmFileManager.getPath(vmConfigs.vmID, varsFile)))
+                    if (!FileUtils.isFileExists(varsPath) && FileUtils.isFileExists(AppConfig.basefiledir + varsFile))
                         FileUtils.copyFile(AppConfig.basefiledir + varsFile, VmFileManager.getPath(vmConfigs.vmID));
 
-                    bios = "-drive ";
-                    bios += "file=" + AppConfig.basefiledir + codeFile + ",format=raw,readonly=on,if=pflash";
-                    bios += " -drive ";
-                    bios += "file=" + VmFileManager.getPath(vmConfigs.vmID, varsFile) + ",format=raw,if=pflash";
+                    if (FileUtils.isFileExists(codePath) && FileUtils.isFileExists(varsPath)) {
+                        bios = "-drive file=" + qemuValue(codePath) + ",format=raw,readonly=on,if=pflash";
+                        bios += " -drive file=" + qemuValue(varsPath) + ",format=raw,if=pflash";
+                    } else {
+                        Log.w("StartVM.env", "UEFI firmware missing (code=" + codePath + ", vars=" + varsPath + "), starting without pflash.");
+                    }
                 } else {
-                    bios = "-bios ";
-                    bios += AppConfig.basefiledir + "bios-vectras.bin";
+                    String biosPath = AppConfig.basefiledir + "bios-vectras.bin";
+                    if (FileUtils.isFileExists(biosPath)) {
+                        bios = "-bios " + shellQuote(biosPath);
+                    } else {
+                        Log.w("StartVM.env", "BIOS file not found at " + biosPath + ", starting with the QEMU default BIOS.");
+                    }
                 }
             }
 
@@ -367,22 +428,20 @@ public class StartVM {
                 params.add("base=localtime");
             }
 
-            params.add(bios);
+            if (!bios.isEmpty()) params.add(bios);
 
-            // TPM 2.0. The option is only usable when swtpm is part of the build; TpmManager
-            // answers false otherwise and no argument is produced. The daemon has to be running
-            // before QEMU connects to its socket, so the arguments are only added once the socket
-            // is ready (another entry point may already have started it).
-            if (vmConfigs.tpm && TpmManager.isAvailable(activity)
-                    && (FileUtils.isFileExists(TpmManager.getSocketPath(activity, vmConfigs.vmID))
-                    || TpmManager.prepare(activity, vmConfigs.vmID))) {
-                params.add(TpmManager.getQemuArgs(activity, vmConfigs.vmID));
-            }
+            // TPM 2.0: arguments are added only when prepare() reports a ready socket.
+            // A leftover socket file from a previous run is not proof swtpm is alive.
+            String tpmArgs = tpmQemuArgsIfReady(activity);
+            if (!tpmArgs.isEmpty()) params.add(tpmArgs);
 
             // Boot straight from a saved state (fast boot). The snapshot lives inside the qcow2.
+            // One-shot: remembered as pending here and consumed only after this command is
+            // confirmed running, so the next boot does not roll back to it again.
             if (SnapshotManager.isBootSnapshotSet(vmConfigs)) {
                 params.add("-loadvm");
-                params.add(SnapshotManager.normalizeTag(vmConfigs.bootSnapshot));
+                params.add(shellQuote(SnapshotManager.normalizeTag(vmConfigs.bootSnapshot)));
+                rememberPendingBootSnapshot();
             }
         }
 
@@ -392,24 +451,93 @@ public class StartVM {
             params.add(getQmpParams());
         }
 
-        params.add(getDisplayParams(activity, extras));
+        params.add(getDisplayParams(activity, finalextra));
 
-        if (VMManager.isNeedLoadMigrate()) {
+        // Only this VM's own snapshot may add -incoming; a quick run has no vmID, so
+        // isNeedLoadMigrate(null/empty) is false and no unrelated snapshot is resumed.
+        if (VMManager.isNeedLoadMigrate(vmConfigs.vmID)) {
             params.add("-incoming");
             params.add("defer");
         }
 
         if (vmConfigs.battery) {
             if (BatteryEmulatorManager.setup(activity, vmConfigs.vmID))
-                params.add("-acpitable file=" + shellQuote(VmFileManager.getCompiledBatteryAcpi(activity, vmConfigs.vmID)));
+                params.add("-acpitable file=" + qemuValue(VmFileManager.getCompiledBatteryAcpi(activity, vmConfigs.vmID)));
         }
 
         if (vmConfigs.wifi) {
             if (WifiCardEmulatorManager.setup(activity, vmConfigs.vmID))
-                params.add("-acpitable file=" + shellQuote(VmFileManager.getCompiledWifiCardAcpi(activity, vmConfigs.vmID)));
+                params.add("-acpitable file=" + qemuValue(VmFileManager.getCompiledWifiCardAcpi(activity, vmConfigs.vmID)));
         }
 
         return String.join(" ", params);
+    }
+
+    /** Records the {@code -loadvm} just put into the command; clearing waits for a confirmed start. */
+    private static synchronized void rememberPendingBootSnapshot() {
+        if (vmConfigs == null || vmConfigs.vmID == null || vmConfigs.vmID.isEmpty()
+                || !SnapshotManager.isBootSnapshotSet(vmConfigs)) return;
+        pendingBootSnapshotVmId = vmConfigs.vmID;
+        pendingBootSnapshotTag = SnapshotManager.normalizeTag(vmConfigs.bootSnapshot);
+    }
+
+    /**
+     * A fresh command for a VM whose boot snapshot was turned off in the meantime must not
+     * leave a stale pending entry behind for a later, unrelated start to consume.
+     */
+    private static synchronized void forgetPendingBootSnapshotIfCleared(DataMainRoms config) {
+        if (config != null && pendingBootSnapshotVmId != null
+                && pendingBootSnapshotVmId.equals(config.vmID)
+                && !SnapshotManager.isBootSnapshotSet(config)) {
+            pendingBootSnapshotVmId = null;
+            pendingBootSnapshotTag = null;
+        }
+    }
+
+    /**
+     * Consumes the one-shot boot snapshot after the command that carried its {@code -loadvm}
+     * is confirmed running: clears {@code bootSnapshot} in the saved configuration so the next
+     * boot starts normally instead of rolling back to the same snapshot. Called only from the
+     * launch-success path; every failure path leaves the pending entry and the saved setting
+     * untouched, so a retry with the same command (try-again, pending X11 launch, migration
+     * keep/remove-and-continue) can still load and then consume it.
+     */
+    public static synchronized void consumePendingBootSnapshot(String vmId, String env) {
+        if (pendingBootSnapshotVmId == null || vmId == null
+                || !pendingBootSnapshotVmId.equals(vmId)) return;
+
+        String tag = pendingBootSnapshotTag;
+
+        // Only the command that actually carried this -loadvm may consume it: a quick run or a
+        // fresh boot of the same VM must not eat a snapshot it never loaded.
+        Pattern loadvm = Pattern.compile("(?<=^|\\s)-loadvm\\s+(?:'"
+                + Pattern.quote(tag) + "'|\"" + Pattern.quote(tag) + "\"|"
+                + Pattern.quote(tag) + ")(?=\\s|$)");
+        if (env == null || !loadvm.matcher(env).find()) return;
+
+        pendingBootSnapshotVmId = null;
+        pendingBootSnapshotTag = null;
+
+        // Re-read the saved configuration instead of trusting the object the command was
+        // generated from: consuming must not resurrect stale fields over newer edits.
+        DataMainRoms config = VMManager.getVMConfigById(vmId);
+        if (!SnapshotManager.isBootSnapshotSet(config)) return;
+
+        if (!tag.equals(SnapshotManager.normalizeTag(config.bootSnapshot))) {
+            // Re-armed with another tag while this boot was starting; that one is for the
+            // next boot and must not be eaten by this one.
+            Log.d("StartVM", "Boot snapshot '" + tag + "' loaded; a different boot snapshot is now set, keeping it.");
+            return;
+        }
+
+        String consumed = SnapshotManager.consumeBootSnapshot(config);
+        if (consumed != null)
+            Log.i("StartVM", "Boot snapshot '" + consumed + "' loaded once and cleared.");
+
+        DataMainRoms persisted = VMManager.getVMConfigById(vmId);
+        if (SnapshotManager.isBootSnapshotSet(persisted)
+                && tag.equals(SnapshotManager.normalizeTag(persisted.bootSnapshot)))
+            Log.w("StartVM", "Boot snapshot '" + tag + "' could not be cleared from the saved configuration; it will load again on the next boot.");
     }
 
     /** A config field that came from JSON can be null; an empty string is what the code expects. */
@@ -421,6 +549,160 @@ public class StartVM {
     private static String shellQuote(String value) {
         String text = value == null ? "" : value;
         return "'" + text.replace("'", "'\\''") + "'";
+    }
+
+
+    /**
+     * A value inside a QEMU {@code key=value,...} option: commas in the value itself must be
+     * doubled or QEMU reads them as option separators, and the result still needs shell
+     * quoting because the whole command line runs through a shell.
+     */
+    private static String qemuValue(String value) {
+        String text = value == null ? "" : value;
+        return shellQuote(text.replace(",", ",,"));
+    }
+
+    /** One shell word: single-quoted, double-quoted or bare. */
+    private static final String SHELL_WORD = "(?:'(?:[^']|'\\\\'')*'|\"[^\"]*\"|\\S+)";
+
+    private static String collapseSpaces(String params) {
+        return params.replaceAll("\\s{2,}", " ").trim();
+    }
+
+    /** Drops a stale {@code hostfwd=} from a saved command; the port is re-resolved per boot. */
+    public static String removeHostfwdParams(String params) {
+        if (params == null) return "";
+        return collapseSpaces(params
+                .replaceAll(",hostfwd=[^,\\s'\"]+", "")
+                .replaceAll("hostfwd=[^,\\s'\"]+,", "")
+                .replaceAll("hostfwd=[^,\\s'\"]+", ""));
+    }
+
+    /** Drops the TPM chardev/tpmdev/device of a saved command; prepare() decides per boot. */
+    public static String removeTpmParams(String params) {
+        if (params == null) return "";
+        return collapseSpaces(params
+                .replaceAll("(?<=^|\\s)-chardev\\s+(?:'(?:[^']|'\\\\'')*chrtpm(?:[^']|'\\\\'')*'|\"[^\"]*chrtpm[^\"]*\"|\\S*chrtpm\\S*)", "")
+                .replaceAll("(?<=^|\\s)-tpmdev\\s+" + SHELL_WORD, "")
+                .replaceAll("(?<=^|\\s)-device\\s+(?:'(?:[^']|'\\\\'')*tpm-[^']*'|\"[^\"]*tpm-[^\"]*\"|tpm-\\S*)", ""));
+    }
+
+    /** Drops a saved {@code -loadvm}; the current boot-snapshot setting decides per boot. */
+    public static String removeLoadvmParams(String params) {
+        if (params == null) return "";
+        return collapseSpaces(params.replaceAll("(?<=^|\\s)-loadvm\\s+" + SHELL_WORD, ""));
+    }
+
+    /**
+     * Re-inserts the SSH forward into the user netdev of a restored command, with a freshly
+     * resolved port. No user netdev (no network card) or no free port means no forward.
+     */
+    private static String withCurrentHostfwd(String params) {
+        if (vmConfigs == null || !vmConfigs.sshForward) return params;
+
+        int sshPort = SshManager.resolvePort(vmConfigs.sshPort);
+        if (sshPort <= 0) return params;
+
+        Matcher matcher = Pattern.compile("(?<=^|\\s)-netdev\\s+(" + SHELL_WORD + ")").matcher(params);
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            if (!token.contains("user")) continue;
+
+            int insertAt = matcher.end(1);
+            if (token.startsWith("'") || token.startsWith("\"")) insertAt--;
+            return params.substring(0, insertAt)
+                    + ",hostfwd=tcp:127.0.0.1:" + sshPort + "-:22"
+                    + params.substring(insertAt);
+        }
+        return params;
+    }
+
+    /**
+     * TPM arguments for this boot, or empty when TPM is off, the architecture has no
+     * tpm-tis device (PPC and anything unknown), swtpm is not in the build, or prepare()
+     * could not bring the socket up. A leftover socket file alone never counts as ready.
+     */
+    private static String tpmQemuArgsIfReady(Activity activity) {
+        if (vmConfigs == null || !vmConfigs.tpm) return "";
+
+        String arch = MainSettingsManager.getArch(activity);
+        if (!MainSettingsManager.X86_64_ARCH.equals(arch)
+                && !MainSettingsManager.I386_ARCH.equals(arch)
+                && !MainSettingsManager.ARM64_ARCH.equals(arch)) {
+            Log.w("StartVM.env", "TPM is not supported on " + arch + ", starting without it.");
+            return "";
+        }
+
+        if (!TpmManager.isAvailable(activity)) return "";
+
+        if (!TpmManager.prepare(activity, vmConfigs.vmID)) {
+            Log.w("StartVM.env", "swtpm did not become ready, starting without TPM.");
+            return "";
+        }
+
+        String args = TpmManager.getQemuArgs(activity, vmConfigs.vmID);
+        String socket = TpmManager.getSocketPath(activity, vmConfigs.vmID);
+        if (args == null || socket == null || socket.isEmpty()) return args == null ? "" : args;
+
+        // The chardev path is a QEMU key=value: quote it and double any comma in it.
+        if (args.contains("path='" + socket + "'") || args.contains("path=\"" + socket + "\"")) {
+            args = args.replace(socket, socket.replace(",", ",,"));
+        } else if (args.contains(socket)) {
+            args = args.replace(socket, qemuValue(socket));
+        }
+        return args;
+    }
+
+    /**
+     * Makes sure the ACPI tables a restored command points at exist in this VM's temp
+     * folder: copy the saved table back, regenerate it when the copy is missing or fails,
+     * and drop the argument when neither works so the boot does not die on a missing file.
+     */
+    private static String ensureAcpiTables(Activity activity, String params) {
+        params = ensureAcpiTable(activity, params, vmConfigs.battery,
+                VmFileManager.COMPILED_BATERRY_ACPI_FILE_NAME, true);
+        params = ensureAcpiTable(activity, params, vmConfigs.wifi,
+                VmFileManager.COMPILED_WIFI_CARD_ACPI_FILE_NAME, false);
+        return params;
+    }
+
+    private static String ensureAcpiTable(Activity activity, String params, boolean enabled,
+                                          String fileName, boolean isBattery) {
+        Pattern acpiArg = Pattern.compile("(?<=^|\\s)-acpitable\\s+file=(?:'(?:[^']|'\\\\'')*"
+                + Pattern.quote(fileName) + "(?:[^']|'\\\\'')*'|\"[^\"]*"
+                + Pattern.quote(fileName) + "[^\"]*\"|\\S*" + Pattern.quote(fileName) + "\\S*)");
+
+        if (!enabled) {
+            return collapseSpaces(acpiArg.matcher(params).replaceAll(""));
+        }
+
+        String destPath = VmFileManager.getTempPath(activity, vmConfigs.vmID, fileName);
+
+        if (!FileUtils.isFileExists(destPath)) {
+            boolean copied = FileUtils.copyFile(
+                    VmFileManager.getPath(vmConfigs.vmID, fileName),
+                    VmFileManager.getTempPath(activity, vmConfigs.vmID));
+
+            if (!copied || !FileUtils.isFileExists(destPath)) {
+                if (isBattery) {
+                    BatteryEmulatorManager.setup(activity, vmConfigs.vmID);
+                } else {
+                    WifiCardEmulatorManager.setup(activity, vmConfigs.vmID);
+                }
+            }
+        }
+
+        if (!FileUtils.isFileExists(destPath)) {
+            Log.w("StartVM.env", "ACPI table " + fileName + " could not be restored or regenerated, dropping it.");
+            return collapseSpaces(acpiArg.matcher(params).replaceAll(""));
+        }
+
+        String arg = "-acpitable file=" + qemuValue(destPath);
+        Matcher matcher = acpiArg.matcher(params);
+        if (matcher.find()) {
+            return collapseSpaces(matcher.replaceFirst(Matcher.quoteReplacement(arg)));
+        }
+        return params + " " + arg;
     }
 
     /** The "value" entry of a selector map, or an empty string when the entry is missing. */
@@ -444,36 +726,100 @@ public class StartVM {
 
 
     public static String getQmpParams() {
-        return "-qmp unix:" + Config.getLocalQMPSocketPath() + ",server,nowait";
+        // unix:<path>,server,nowait is a key=value list: double commas in the path and
+        // shell-quote the whole word.
+        String path = Config.getLocalQMPSocketPath() == null ? "" : Config.getLocalQMPSocketPath();
+        return "-qmp " + shellQuote("unix:" + path.replace(",", ",,") + ",server,nowait");
     }
 
     public static String removeQmpParams(String params) {
-        return params.replaceAll("(?<=\\s|^)-qmp\\s+(\"[^\"]+\"|\\S+)", "");
+        if (params == null) return "";
+        return collapseSpaces(params.replaceAll("(?<=\\s|^)-qmp\\s+" + SHELL_WORD, ""));
     }
 
+    /** Where the external-VNC password is handed to QEMU; app-private cache, mode 0600. */
+    public static String getVncSecretFilePath(Context context) {
+        return new File(context.getCacheDir(), "neovm-vnc-secret").getAbsolutePath();
+    }
+
+    /**
+     * Writes the VNC password to a 0600 secret file so it never appears in the command
+     * line, the logs or snapshot.sh. Returns the path, or null when the file could not
+     * be prepared (the caller then falls back to an inline, quoted secret).
+     */
+    private static String writeVncSecretFile(Context context, String password) {
+        File file = new File(getVncSecretFilePath(context));
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) return null;
+
+            if (file.exists() && !file.delete()) return null;
+            if (!file.createNewFile()) return null;
+
+            // Restrict before the password lands in the file.
+            file.setReadable(false, false);
+            file.setWritable(false, false);
+            file.setExecutable(false, false);
+            file.setReadable(true, true);
+            file.setWritable(true, true);
+            try {
+                Os.chmod(file.getAbsolutePath(), 0600);
+            } catch (Exception ignored) {
+            }
+
+            try (FileOutputStream out = new FileOutputStream(file, false)) {
+                out.write(password.getBytes(StandardCharsets.UTF_8));
+            }
+            return file.getAbsolutePath();
+        } catch (Exception e) {
+            Log.e("StartVM", "writeVncSecretFile: " + e.getMessage());
+            return null;
+        }
+    }
 
     public static String getDisplayParams(Context context, String mainParams) {
+        if (mainParams == null) mainParams = "";
         String params = "";
 
         if (MainSettingsManager.getVmUi(context).equals("VNC")) {
-            if (!MainSettingsManager.getVncExternalPassword(context).isEmpty()) {
-                params += "-object secret,id=vncpass,data=\"" + MainSettingsManager.getVncExternalPassword(context) + "\"";
+            boolean external = MainSettingsManager.getVncExternal(context);
+            String password = MainSettingsManager.getVncExternalPassword(context);
+            if (password == null) password = "";
+
+            // The secret only exists for the external server; the local unix socket has
+            // no password and must not carry one in the command line.
+            if (external && !password.isEmpty()) {
+                String secretFile = writeVncSecretFile(context, password);
+                if (secretFile != null) {
+                    params += "-object secret,id=vncpass,file=" + qemuValue(secretFile);
+                } else {
+                    params += "-object secret,id=vncpass,data=" + qemuValue(password);
+                }
             }
 
             params += (params.isEmpty() ? "" : " ") + "-vnc ";
-            // Allow connections only from localhost using localsocket without a password
-            if (MainSettingsManager.getVncExternal(context)) {
-                String vncParams = Config.defaultVNCHost + ":" + Config.defaultVNCPort;
+            if (external) {
+                // Without a password the external server must stay on loopback; opening
+                // 0.0.0.0 unauthenticated would hand the console to the whole network.
+                String host = password.isEmpty()
+                        ? "127.0.0.1"
+                        : (Config.defaultVNCHost == null || Config.defaultVNCHost.isEmpty()
+                                ? "127.0.0.1" : Config.defaultVNCHost);
+                String vncParams = host + ":" + Config.defaultVNCPort;
 
-                if (!MainSettingsManager.getVncExternalPassword(context).isEmpty())
+                if (!password.isEmpty())
                     vncParams += ",password-secret=vncpass";
 
-                params += vncParams;
+                params += shellQuote(vncParams);
             } else {
-                params += "unix:" + Config.getLocalVNCSocketPath() + (MainSettingsManager.getVncLosslessQuality(context) ? ",lossy=off" : "");
+                String socketPath = Config.getLocalVNCSocketPath() == null ? "" : Config.getLocalVNCSocketPath();
+                String vncParams = "unix:" + socketPath.replace(",", ",,")
+                        + (MainSettingsManager.getVncLosslessQuality(context) ? ",lossy=off" : "");
 
                 if (QemuManager.isSupportSetRefreshRate(context))
-                    params += ",refresh-rate=" + ((context instanceof Activity activity) ? QemuManager.getAppropriateRefreshRate(activity, mainParams, DeviceUtils.getMaxRefreshRate(activity)) : parseIntOrDefault(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context)), 60));
+                    vncParams += ",refresh-rate=" + ((context instanceof Activity activity) ? QemuManager.getAppropriateRefreshRate(activity, mainParams, DeviceUtils.getMaxRefreshRate(activity)) : parseIntOrDefault(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(context)), 60));
+
+                params += shellQuote(vncParams);
             }
 
             params += " -monitor vc";
@@ -493,19 +839,22 @@ public class StartVM {
     }
 
     public static String removeDisplayParams(String params) {
-        return params
-                .replaceAll("(?<=\\s|^)-object\\s+secret,id=vncpass[^\\s]*", "")
-                .replaceAll("(?<=\\s|^)-vnc\\b.*?(?=\\s+-monitor\\s+\\S+|$)", "")
-                .replaceAll("(?<=\\s|^)-vnc\\b[^\\s]*", "")
-                .replaceAll("(?<=\\s|^)-monitor\\s+\\S+", "")
-                .replaceAll("(?<=\\s|^)-display\\b.*?(?=\\s+-monitor\\s+\\S+|$)", "")
-                .replaceAll("(?<=\\s|^)-display\\s+\\S+", "")
-                .replaceAll("(?<=\\s|^)-spice\\s+\\S+", "")
-                .replaceAll("\\s{2,}", " ")
-                .trim();
+        if (params == null) return "";
+        return collapseSpaces(params
+                .replaceAll("(?<=\\s|^)-object\\s+secret,id=vncpass(?:,[A-Za-z-]+=(?:'(?:[^']|'\\\\'')*'|\"[^\"]*\"|[^,\\s]*))*", "")
+                .replaceAll("(?<=\\s|^)-vnc\\s+" + SHELL_WORD, "")
+                .replaceAll("(?<=\\s|^)-monitor\\s+" + SHELL_WORD, "")
+                .replaceAll("(?<=\\s|^)-display\\s+" + SHELL_WORD, "")
+                .replaceAll("(?<=\\s|^)-spice\\s+" + SHELL_WORD, ""));
     }
 
-    public static void extractFirmware(Context context) {
-        FirmwareManager.extract(context, vmConfigs.isUseUefi);
+    /**
+     * Extracts the firmware for the VM being started, driven by its own configuration
+     * (architecture, UEFI and default-BIOS flags).
+     *
+     * @return true when the required firmware files are present afterwards
+     */
+    public static boolean extractFirmware(Context context) {
+        return vmConfigs != null && FirmwareManager.extract(context, vmConfigs);
     }
 }

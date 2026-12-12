@@ -11,8 +11,6 @@ import com.vectras.vm.VectrasApp;
 import com.vectras.vm.utils.FileUtils;
 import com.vectras.vterm.Terminal2;
 
-import java.io.File;
-
 /**
  * TPM 2.0 support through swtpm.
  *
@@ -60,13 +58,53 @@ public class TpmManager {
     }
 
     public static boolean isAvailable(@NonNull Context context) {
-        return getBinaryPath(context) != null;
+        return getBinaryPath(context) != null && isSupportedArch(context);
+    }
+
+    /**
+     * The emulated TPM device exists on the PC (tpm-tis) and ARM virt (tpm-tis-device)
+     * machines. PPC has no such device, so wiring swtpm up there only breaks the boot.
+     */
+    public static boolean isSupportedArch(@NonNull Context context) {
+        return isSupportedArch(MainSettingsManager.getArch(context));
+    }
+
+    public static boolean isSupportedArch(@Nullable String arch) {
+        return arch == null || !MainSettingsManager.PPC_ARCH.equals(arch);
+    }
+
+    /** Single-quotes a value for the shell command Terminal2 runs. */
+    @NonNull
+    private static String shellQuote(@NonNull String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    /**
+     * pkill pattern that matches only this VM's swtpm: the state directory contains the vmId, so
+     * stopping one VM no longer kills the TPM of every other running VM. Regex metacharacters in
+     * the path are escaped for the extended regex pkill uses.
+     */
+    @NonNull
+    private static String killPattern(@NonNull Context context, @NonNull String vmId) {
+        String stateDir = getStateDir(context, vmId);
+        StringBuilder pattern = new StringBuilder("swtpm.*");
+        for (int i = 0; i < stateDir.length(); i++) {
+            char c = stateDir.charAt(i);
+            if (".+*?()[]{}^$|\\".indexOf(c) >= 0) pattern.append('\\');
+            pattern.append(c);
+        }
+        return pattern.toString();
     }
 
     /**
      * Starts swtpm for this VM. Returns true when a TPM socket is ready to be used by QEMU.
      */
     public static boolean prepare(@NonNull Context context, @NonNull String vmId) {
+        if (!isSupportedArch(context)) {
+            Log.i(TAG, "prepare: no TPM device on this architecture, TPM will not be used.");
+            return false;
+        }
+
         String binary = getBinaryPath(context);
         if (binary == null) {
             Log.i(TAG, "prepare: swtpm is not part of this build, TPM will not be used.");
@@ -83,11 +121,15 @@ public class TpmManager {
             return false;
         }
 
-        String command = "pkill -f \"swtpm.*" + STATE_DIR + "\" 2>/dev/null; "
-                + "mkdir -p \"" + stateDir + "\"; "
-                + "\"" + binary + "\" socket --tpm2"
-                + " --tpmstate dir=\"" + stateDir + "\""
-                + " --ctrl type=unixio,path=\"" + socket + "\""
+        // Kill only this VM's previous swtpm and remove its socket before starting a new one:
+        // a stale socket file left by a dead daemon otherwise looks exactly like a ready TPM,
+        // and the new daemon cannot bind over it.
+        String command = "pkill -f " + shellQuote(killPattern(context, vmId)) + " 2>/dev/null; "
+                + "rm -f " + shellQuote(socket) + "; "
+                + "mkdir -p " + shellQuote(stateDir) + "; "
+                + shellQuote(binary) + " socket --tpm2"
+                + " --tpmstate dir=" + shellQuote(stateDir)
+                + " --ctrl type=unixio,path=" + shellQuote(socket)
                 + " --daemon";
 
         try {
@@ -97,6 +139,19 @@ public class TpmManager {
             return false;
         }
 
+        // --daemon returns before the socket necessarily exists, so poll briefly instead of
+        // checking once and reporting a starting daemon as failed (or a stale file as ready).
+        for (int i = 0; i < 20; i++) {
+            if (FileUtils.isFileExists(socket)) return true;
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+
+        Log.e(TAG, "prepare: swtpm socket did not appear: " + socket);
         return FileUtils.isFileExists(socket);
     }
 
@@ -106,6 +161,9 @@ public class TpmManager {
      */
     @NonNull
     public static String getQemuArgs(@NonNull Context context, @NonNull String vmId) {
+        // No TPM device on PPC: produce no arguments rather than a device QEMU rejects.
+        if (!isSupportedArch(context)) return "";
+
         String socket = getSocketPath(context, vmId);
         String device = MainSettingsManager.getArch(context).equals(MainSettingsManager.ARM64_ARCH)
                 ? "tpm-tis-device"
@@ -116,6 +174,18 @@ public class TpmManager {
                 + " -device " + device + ",tpmdev=tpm0";
     }
 
+    /** Stops only this VM's swtpm and removes its socket. Other VMs keep their TPM. */
+    public static void stop(@NonNull Context context, @NonNull String vmId) {
+        try {
+            new Terminal2(context).executeOnThisThread(
+                    "pkill -f " + shellQuote(killPattern(context, vmId)) + " 2>/dev/null; "
+                            + "rm -f " + shellQuote(getSocketPath(context, vmId)));
+        } catch (Exception e) {
+            Log.d(TAG, "stop: " + e.getMessage());
+        }
+    }
+
+    /** Stops every VM's swtpm. Kept for the app-wide shutdown path. */
     public static void stop(@NonNull Context context) {
         try {
             new Terminal2(context).executeOnThisThread("pkill -f \"swtpm.*" + STATE_DIR + "\" 2>/dev/null");
@@ -124,10 +194,19 @@ public class TpmManager {
         }
     }
 
-    /** Small helper for the UI: why the option cannot be used, or null when it can. */
+    /**
+     * Small helper for the UI: why the option cannot be used, or null when it can. An
+     * unsupported architecture is reported as such: blaming the missing swtpm binary there
+     * would suggest adding it could enable TPM, but PPC has no emulated TPM device to wire
+     * it to. There is no string resource for that case yet, so it follows the hardcoded
+     * English notes elsewhere in the power-feature dialogs.
+     */
     @Nullable
     public static String getUnavailableReason(@NonNull Context context) {
         if (isAvailable(context)) return null;
+        if (!isSupportedArch(context)) {
+            return "TPM is not supported on this architecture, so TPM stays off.";
+        }
         return context.getString(com.vectras.vm.R.string.tpm_unavailable);
     }
 

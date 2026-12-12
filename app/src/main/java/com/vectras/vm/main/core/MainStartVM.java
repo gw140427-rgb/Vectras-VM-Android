@@ -22,7 +22,6 @@ import com.vectras.vm.crashtracker.CrashTrackerUtils;
 import com.vectras.vm.logger.VectrasStatus;
 import com.vectras.vm.main.vms.DataMainRoms;
 import com.vectras.vm.manager.QmpSender;
-import com.vectras.vm.manager.TpmManager;
 import com.vectras.vm.manager.VmFileManager;
 import com.vectras.vm.manager.VmAudioManager;
 import com.vectras.vm.settings.ExternalVNCSettingsActivity;
@@ -54,6 +53,10 @@ public class MainStartVM {
     public static String pendingThumbnailFile = "";
     public static boolean isLaunchFromPending = false;
     public static String runCommandFormat = "%s";
+    // Set only for the xterm launch: the command is wrapped in startVm() once the real
+    // env is known, so it can be shell-quoted as one argument instead of interpolated
+    // into a double-quoted bash -c string.
+    private static String xtermLogFilePath = null;
 
     private static StartVmDialog dialog;
 
@@ -71,6 +74,13 @@ public class MainStartVM {
     public static final int ERROR_VNC_TCP_PORT = 16;
     public static final int ERROR_SHARED_FOLDER = 17;
     public static final int ERROR_RESUME = 18;
+    public static final int ERROR_EMPTY_ENV = 19;
+    public static final int ERROR_LAUNCH_TIMEOUT = 20;
+
+    // Upper bounds so a QEMU that dies silently, or a migration that never finishes,
+    // cannot leave the launch dialog spinning forever.
+    private static final long LAUNCH_TIMEOUT_MS = 120_000;
+    private static final long MIGRATE_TIMEOUT_MS = 120_000;
 
     public interface MainStartVMCallback {
         void onStarted(int statusCode, String message);
@@ -80,6 +90,11 @@ public class MainStartVM {
     public static void startNow(Activity activity, DataMainRoms vmConfig) {
         breakNow = false;
 
+        // Fix the vmID before the env is generated: the QMP socket path baked into the
+        // env and the socket the launch tick waits for must be the same one.
+        if (vmConfig.vmID == null || vmConfig.vmID.isEmpty()) {
+            vmConfig.vmID = VMManager.startRamdomVMID();
+        }
         Config.vmID = vmConfig.vmID;
 
         VMManager.setArch(vmConfig.itemArch, activity);
@@ -92,31 +107,60 @@ public class MainStartVM {
         }
 
         new Thread(() -> {
-            if (!VMManager.isVMRunning(activity, vmConfig.vmID)) {
-                try {
-                    VmFileManager.removeTemp(activity, vmConfig.vmID);
-                } catch (SecurityException e) {
-                    VMManager.isQemuStopedWithError = true;
+            try {
+                if (!VMManager.isVMRunning(activity, vmConfig.vmID)) {
+                    try {
+                        VmFileManager.removeTemp(activity, vmConfig.vmID);
+                    } catch (SecurityException e) {
+                        VMManager.isQemuStopedWithError = true;
 
-                    if (
-                            activity != null &&
-                                    !activity.isFinishing() &&
-                                    !activity.isDestroyed()
-                    )
-                        activity.runOnUiThread(() -> CrashTrackerUtils.showCoreFeatureErrorDialog(activity, e));
+                        if (
+                                activity != null &&
+                                        !activity.isFinishing() &&
+                                        !activity.isDestroyed()
+                        )
+                            activity.runOnUiThread(() -> {
+                                dismissDialog();
+                                CrashTrackerUtils.showCoreFeatureErrorDialog(activity, e);
+                            });
+                        return;
+                    }
+                }
+
+                // TPM is prepared inside StartVM.env(), which only adds the TPM arguments
+                // when prepare() succeeds; preparing here as well would restart swtpm.
+                String env = StartVM.env(activity, vmConfig);
+
+                if ((env == null || env.trim().isEmpty()) && !VMManager.isVMRunning(activity, vmConfig.vmID)) {
+                    showStartError(activity, "The QEMU command could not be generated.");
                     return;
                 }
-            }
 
-            // TPM 2.0: start swtpm before QEMU so the chardev socket exists. TpmManager is a
-            // no-op in builds without the binary, and StartVM does not add the TPM arguments then.
-            if (vmConfig.tpm && TpmManager.isAvailable(activity)) {
-                TpmManager.prepare(activity, vmConfig.vmID);
+                activity.runOnUiThread(() -> startNow(activity, vmConfig.itemName, env, vmConfig.vmID, vmConfig.itemIcon, dialog));
+            } catch (Exception e) {
+                Log.e(TAG, "startNow: failed to prepare the VM command", e);
+                showStartError(activity, e.getMessage());
             }
-
-            String env = StartVM.env(activity, vmConfig);
-            activity.runOnUiThread(() -> startNow(activity, vmConfig.itemName, env, vmConfig.vmID, vmConfig.itemIcon, dialog));
         }).start();
+    }
+
+    /** Clears the launch dialog and tells the user why the VM did not start. */
+    private static void showStartError(Activity activity, String message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            dismissDialog();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            dismissDialog();
+            DialogUtils.oneDialog(
+                    activity,
+                    activity.getString(R.string.problem_has_been_detected),
+                    message == null || message.isEmpty()
+                            ? activity.getString(R.string.an_error_occurred_while_creating_the_virtual_drive)
+                            : message,
+                    R.drawable.warning_48px
+            );
+        });
     }
 
     public static void startNow(
@@ -149,6 +193,16 @@ public class MainStartVM {
         // Do not reset when continuing to run on the built-in X11 screen.
         if (!isLaunchFromPending) setDefault();
 
+        // The env was generated for Config.vmID; inventing a fresh ID here would make
+        // the launch tick wait for a different QMP socket than QEMU actually opens.
+        String finalvmID = (vmID == null || vmID.isEmpty()) ? Config.vmID : vmID;
+        if (finalvmID == null || finalvmID.isEmpty()) {
+            dismissDialog();
+            if (callback != null) callback.onError(ERROR_INVALID_VM_ID, "");
+            return;
+        }
+        Config.vmID = finalvmID;
+
         if (isLaunchFromPending) {
             isLaunchFromPending = false;
             if (pendingVMID.isEmpty()) {
@@ -166,21 +220,24 @@ public class MainStartVM {
             
             lastVMName = vmName;
             lastEnv = env;
-            lastVMID = vmID;
+            lastVMID = finalvmID;
             lastThumbnailFile = thumbnailFile;
 
-            if (MainSettingsManager.getVmUi(context).equals("X11") && !VMManager.isVMRunning(context, vmID)) {
+            if (MainSettingsManager.getVmUi(context).equals("X11") && !VMManager.isVMRunning(context, finalvmID)) {
                 if (MainSettingsManager.getRunQemuWithXterm(context)) {
-                    String logFilePath = VmFileManager.getLog(context, vmID);
-                    runCommandFormat = String.format(runCommandFormat, "mkdir -p \"" + new File(logFilePath).getParent() + "\"; xterm -e bash -c \"%s 2>&1 | tee " + logFilePath + "\"; cat " + logFilePath + "; rm " + logFilePath);
+                    // Wrapped in startVm(), where the env can be shell-quoted as a whole.
+                    xtermLogFilePath = VmFileManager.getLog(context, finalvmID);
                 } else {
-                    runCommandFormat = String.format(runCommandFormat, "bash -c \"%s\"");
+                    // The terminal already runs a shell; bash -c "<env>" only re-parsed
+                    // the command and let $(...) or quotes in paths break out of it.
+                    xtermLogFilePath = null;
                 }
+                runCommandFormat = "%s";
 
                 if (DisplaySystem.isUseBuiltInX11()) {
                     pendingVMName = vmName;
                     pendingEnv = env;
-                    pendingVMID = vmID;
+                    pendingVMID = finalvmID;
                     pendingThumbnailFile = thumbnailFile;
                     DisplaySystem.launch(context);
                     return;
@@ -189,15 +246,6 @@ public class MainStartVM {
         }
 
         breakNow = false;
-
-        String finalvmID;
-        if (vmID == null || vmID.isEmpty()) {
-            finalvmID = VMManager.startRamdomVMID();
-        } else {
-            finalvmID = vmID;
-        }
-
-        Config.vmID = finalvmID;
 
         if (VMManager.isVMRunning(context, finalvmID)) {
             dismissDialog();
@@ -208,9 +256,21 @@ public class MainStartVM {
                     !MainSettingsManager.getVmUi(context).equals("VNC") &&
                             !DisplaySystem.isUseBuiltInX11()
             )
-                VmAudioManager.stream(vmID);
+                VmAudioManager.stream(finalvmID);
 
             if (callback != null) callback.onStarted(STARTED_VM_READY_RUNNING, "");
+            return;
+        }
+
+        if (env == null || env.trim().isEmpty()) {
+            dismissDialog();
+            DialogUtils.oneDialog(
+                    context,
+                    context.getString(R.string.problem_has_been_detected),
+                    "The QEMU command could not be generated.",
+                    R.drawable.warning_48px
+            );
+            if (callback != null) callback.onError(ERROR_EMPTY_ENV, "");
             return;
         }
 
@@ -219,7 +279,7 @@ public class MainStartVM {
         // so never cast it blindly: a bad cast crashed the start of the VM.
         if (context instanceof Activity activity &&
                 (dialog == null || !dialog.isShowing()))
-            showDialog(activity, vmID, vmName, thumbnailFile, null);
+            showDialog(activity, finalvmID, vmName, thumbnailFile, null);
 
         File romDir = new File(Config.getCacheDir() + "/" + finalvmID);
         if (!romDir.exists()) {
@@ -323,18 +383,57 @@ public class MainStartVM {
             String thumbnailFile,
             MainStartVMCallback callback
     ) {
+        if (vmID == null || vmID.isEmpty()) {
+            dismissDialog();
+            if (callback != null) callback.onError(ERROR_INVALID_VM_ID, "");
+            return;
+        }
+        if (env == null || env.trim().isEmpty()) {
+            dismissDialog();
+            if (callback != null) callback.onError(ERROR_EMPTY_ENV, "");
+            return;
+        }
+        Config.vmID = vmID;
+
         VMManager.isQemuStopedWithError = false;
 
-        String cleanUpCommand = " && echo '" + TAG_FINISHED_WITHOUT_ERROR + "'\nrm -r " + Config.getCacheVMPath(vmID);
+        // A QMP socket left over from a previous run must not be read as "this QEMU is
+        // up"; delete it before starting so only the new process can create it.
+        File staleQmpSocket = new File(Config.getLocalQMPSocketPath(vmID));
+        if (staleQmpSocket.exists() && !staleQmpSocket.delete()) {
+            Log.w(TAG, "startVm: could not delete stale QMP socket " + staleQmpSocket.getAbsolutePath());
+        }
 
-        String finalCommand = VMManager.addAudioDevWav(vmID, String.format(runCommandFormat, env));
-        finalCommand = "echo ===== COMMAND =====\necho\necho \"" + finalCommand + "\"\necho\necho ===== LOGS =====\necho\n" + finalCommand + cleanUpCommand;
+        String cleanUpCommand = " && echo '" + TAG_FINISHED_WITHOUT_ERROR + "'"
+                + "\nrm -rf " + shellQuote(Config.getCacheVMPath(vmID))
+                + "\nrm -f " + shellQuote(StartVM.getVncSecretFilePath(context));
+
+        String commandToRun = VMManager.addAudioDevWav(vmID, env);
+        if (xtermLogFilePath != null) {
+            String logFilePath = xtermLogFilePath;
+            xtermLogFilePath = null;
+            String logParent = new File(logFilePath).getParent();
+            commandToRun = "mkdir -p " + shellQuote(logParent == null ? "." : logParent)
+                    + "; xterm -e bash -c " + shellQuote(commandToRun + " 2>&1 | tee " + shellQuote(logFilePath))
+                    + "; cat " + shellQuote(logFilePath)
+                    + "; rm -f " + shellQuote(logFilePath);
+        } else if (runCommandFormat != null && !runCommandFormat.equals("%s")) {
+            commandToRun = String.format(runCommandFormat, commandToRun);
+        }
+
+        // Print the command with printf and a shell-quoted, secret-masked copy: the old
+        // echo "<command>" re-parsed $(...), backticks and quotes inside paths, and put
+        // the VNC password on screen and in the log.
+        String finalCommand = "printf '%s\\n' '===== COMMAND =====' '' "
+                + shellQuote(maskSecrets(context, commandToRun))
+                + " '' '===== LOGS =====' ''\n"
+                + commandToRun + cleanUpCommand;
 
         if (MainSettingsManager.getVmUi(context).equals("X11")) {
             finalCommand = "export DISPLAY=:0 && " + finalCommand;
             DisplaySystem.startDesktop(context);
         }
-        Log.i(TAG, finalCommand);
+        Log.i(TAG, maskSecrets(context, finalCommand));
 
         if (breakNow) {
             dismissDialog();
@@ -357,39 +456,46 @@ public class MainStartVM {
             }
         }
 
+        final long launchDeadline = System.currentTimeMillis() + LAUNCH_TIMEOUT_MS;
         tickForLaunch = new Runnable() {
             @Override
             public void run() {
-                if (breakNow || VMManager.isQemuStopedWithError || FileUtils.isFileExists(Config.getLocalQMPSocketPath())) {
+                boolean qmpReady = FileUtils.isFileExists(Config.getLocalQMPSocketPath(vmID));
+                boolean timedOut = !qmpReady && System.currentTimeMillis() >= launchDeadline;
+
+                if (breakNow || VMManager.isQemuStopedWithError || qmpReady || timedOut) {
                     handlerForLaunch.removeCallbacks(this);
 
                     Activity activity = context instanceof Activity ? (Activity) context : null;
 
-                    if (!breakNow && !VMManager.isQemuStopedWithError) {
+                    if (!breakNow && !VMManager.isQemuStopedWithError && qmpReady) {
                         new Thread(() -> {
-                            if (!forceDisableMigrate && VMManager.isNeedLoadMigrate()) {
+                            if (!forceDisableMigrate && VMManager.isNeedLoadMigrate(vmID)) {
                                 if (activity != null) {
                                     StartVmDialog currentDialog = dialog;
                                     if (currentDialog != null)
                                         activity.runOnUiThread(() -> currentDialog.setStatus(R.string.resuming));
                                 }
-                                String loadMigrateResponse = VMManager.loadMigrate();
+                                String loadMigrateResponse = VMManager.loadMigrate(vmID);
                                 Log.d(TAG, "loadMigrateResponse: " + loadMigrateResponse);
 
                                 Boolean[] result = VMManager.getMigrateStatus();
+                                long migrateDeadline = System.currentTimeMillis() + MIGRATE_TIMEOUT_MS;
 
-                                while (!result[0] && !result[1]) {
+                                while (!Boolean.TRUE.equals(result[0]) && !Boolean.TRUE.equals(result[1])
+                                        && System.currentTimeMillis() < migrateDeadline) {
                                     try {
                                         Thread.sleep(1000);
-                                    } catch (Exception ignored) {
-
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                        break;
                                     }
 
                                     result = VMManager.getMigrateStatus();
                                 }
 
-                                if (result[0]) {
-                                    VMManager.deleteMigrate();
+                                if (Boolean.TRUE.equals(result[0])) {
+                                    VMManager.deleteMigrate(vmID);
                                 } else {
                                     QmpSender.quickShutdown();
                                     if (activity == null) {
@@ -415,7 +521,7 @@ public class MainStartVM {
                                                     startNow(context, vmName, env.replace("-incoming defer", ""), vmID, thumbnailFile, dialog);
                                                 },
                                                 () -> {
-                                                    VMManager.deleteMigrate();
+                                                    VMManager.deleteMigrate(vmID);
                                                     startNow(context, vmName, env.replace("-incoming defer", ""), vmID, thumbnailFile, dialog);
                                                 },
                                                 null,
@@ -459,7 +565,18 @@ public class MainStartVM {
                                 });
                             }
 
-                            FileUtils.writeToFile(VmFileManager.getPath(vmID), VmFileManager.SNAPSHOT_SH_FILE_NAME, env);
+                            // The boot snapshot is one-shot: only now, with QEMU up (and the
+                            // migration, when there was one, restored), is it consumed and
+                            // cleared from the saved configuration. A failed start never
+                            // reaches here, so the setting survives for the next attempt,
+                            // including the keep/remove-and-continue retries above, whose env
+                            // still carries the same -loadvm. snapshot.sh is written without
+                            // -loadvm as well: the migration restore strips and re-inserts it
+                            // from the (now cleared) configuration, so a consumed snapshot
+                            // cannot come back through the saved command either.
+                            StartVM.consumePendingBootSnapshot(vmID, env);
+
+                            FileUtils.writeToFile(VmFileManager.getPath(vmID), VmFileManager.SNAPSHOT_SH_FILE_NAME, StartVM.removeLoadvmParams(StartVM.removeDisplayParams(env)));
 
                             Log.i(TAG, "Virtual machine running.");
 
@@ -474,14 +591,26 @@ public class MainStartVM {
                             }
                         }).start();
                     } else {
+                        int errorCode = timedOut ? ERROR_LAUNCH_TIMEOUT : ERROR_VM;
+                        if (timedOut)
+                            Log.e(TAG, "startVm: QEMU did not create the QMP socket within "
+                                    + LAUNCH_TIMEOUT_MS + "ms, giving up.");
                         if (activity != null) {
                             activity.runOnUiThread(() -> {
                                 MainStartVM.dismissDialog();
-                                if (callback != null) callback.onError(ERROR_VM, "");
+                                if (timedOut) {
+                                    DialogUtils.oneDialog(
+                                            activity,
+                                            activity.getString(R.string.problem_has_been_detected),
+                                            "The virtual machine did not start in time.",
+                                            R.drawable.warning_48px
+                                    );
+                                }
+                                if (callback != null) callback.onError(errorCode, "");
                             });
                         } else {
                             MainStartVM.dismissDialog();
-                            if (callback != null) callback.onError(ERROR_VM, "");
+                            if (callback != null) callback.onError(errorCode, "");
                         }
                     }
 
@@ -495,7 +624,7 @@ public class MainStartVM {
         };
         handlerForLaunch.postDelayed(tickForLaunch, 1000);
 
-        String[] params = env.split("\\s+");
+        String[] params = maskSecrets(context, env).split("\\s+");
         VectrasStatus.logInfo("Params:");
         Log.d("HomeStartVM", "Params:");
         for (int i = 0; i < params.length; i++) {
@@ -533,6 +662,35 @@ public class MainStartVM {
 
     public static void setDefault() {
         runCommandFormat = "%s";
+        xtermLogFilePath = null;
+    }
+
+    /** Wraps a value for the shell line that runs the VM, so it cannot break out. */
+    private static String shellQuote(String value) {
+        String text = value == null ? "" : value;
+        return "'" + text.replace("'", "'\\''") + "'";
+    }
+
+    /**
+     * Masks secrets before a command is logged, shown in the terminal or put in the
+     * status log: the inline-secret fallback form and the configured VNC password
+     * wherever it appears.
+     */
+    private static String maskSecrets(Context context, String command) {
+        if (command == null) return "";
+
+        String masked = command.replaceAll(
+                "data=(?:'(?:[^']|'\\'')*'|\"[^\"]*\"|[^,\\s]*)",
+                "data=***");
+
+        try {
+            String password = MainSettingsManager.getVncExternalPassword(context);
+            if (password != null && !password.isEmpty())
+                masked = masked.replace(password, "***");
+        } catch (Exception ignored) {
+        }
+
+        return masked;
     }
 
     /**
