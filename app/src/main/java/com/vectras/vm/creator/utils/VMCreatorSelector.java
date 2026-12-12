@@ -13,13 +13,23 @@ import java.util.HashMap;
 public class VMCreatorSelector {
     private static final String TAG = "VMCreatorSelector";
 
+    /**
+     * Saved selections can outlive the list they were picked from (imported or edited configs,
+     * lists that shrink between versions), so every getter clamps the index instead of letting
+     * {@code list.get(position)} crash. An empty list yields an empty map, which callers already
+     * treat as "no value".
+     */
+    private static HashMap<String, Object> clampedGet(ArrayList<HashMap<String, Object>> list, int position) {
+        if (list == null || list.isEmpty()) return new HashMap<>();
+        return list.get(position < 0 ? 0 : Math.min(position, list.size() - 1));
+    }
+
     public static void cpu(Activity activity, String arch, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
         showDialog(activity, ListManager.cpus(activity, arch), position, callback, activity.getString(R.string.processor));
     }
 
     public static HashMap<String, Object> getCpu(Context context, String arch, int position) {
-        ArrayList<HashMap<String, Object>> list = ListManager.cpus(context, arch);
-        return list.get(position < 0 ? 0 : Math.min(position, list.size() - 1));
+        return clampedGet(ListManager.cpus(context, arch), position);
     }
 
     public static void cpuCore(Activity activity, String arch, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -54,8 +64,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getCpuCore(String arch, int position) {
-        ArrayList<HashMap<String, Object>> list = ListManager.cores(arch);
-        return list.get(position < 0 ? 0 : Math.min(position, list.size() - 1));
+        return clampedGet(ListManager.cores(arch), position);
     }
 
     public static void cpuThread(Activity activity, String arch, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -63,8 +72,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getMachine(Context context, String arch, int position) {
-        ArrayList<HashMap<String, Object>> list = ListManager.machines(context, arch);
-        return list.get(position < 0 ? 0 : Math.min(position, list.size() - 1));
+        return clampedGet(ListManager.machines(context, arch), position);
     }
 
     public static void machine(Activity activity, String arch, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -80,7 +88,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getGraphicsCard(Context context, int position) {
-        return ListManager.graphicCards(context).get(position);
+        return clampedGet(ListManager.graphicCards(context), position);
     }
 
     public static void networkCard(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -88,7 +96,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getNetworkCard(Context context, int position) {
-        return ListManager.networkCards(context).get(position);
+        return clampedGet(ListManager.networkCards(context), position);
     }
 
     public static void mouse(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -96,7 +104,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getMouse(Context context, int position) {
-        return ListManager.mouseTypes(context).get(position);
+        return clampedGet(ListManager.mouseTypes(context), position);
     }
 
     public static void keyboard(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -104,7 +112,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getKeyboard(Context context, int position) {
-        return ListManager.keyboardTypes(context).get(position);
+        return clampedGet(ListManager.keyboardTypes(context), position);
     }
 
     public static void soundCard(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -112,11 +120,11 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getSoundCard(Context context, int position) {
-        return ListManager.soundCards(context).get(position);
+        return clampedGet(ListManager.soundCards(context), position);
     }
 
     public static HashMap<String, Object> getBootFrom(Context context, int position) {
-        return ListManager.bootFrom(context).get(position);
+        return clampedGet(ListManager.bootFrom(context), position);
     }
 
     public static void bootFrom(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
@@ -128,7 +136,7 @@ public class VMCreatorSelector {
     }
 
     public static HashMap<String, Object> getAccel(Context context, int position) {
-        return ListManager.accelTypes(context).get(position);
+        return clampedGet(ListManager.accelTypes(context), position);
     }
 
     public static void showDialog(Activity activity, ArrayList<HashMap<String, Object>> list, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback, String title) {

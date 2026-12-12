@@ -13,15 +13,53 @@ import java.util.Objects;
 
 public class ItemSettingsSelector {
     public static void vncRefreshRate(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {
-        showDialog(activity, vncRefreshRate(activity), position, callback, activity.getString(R.string.refresh_rate));
+        ArrayList<HashMap<String, Object>> list = vncRefreshRate(activity);
+        // The device-filtered list can be shorter than the full list the
+        // position came from (e.g. a 120Hz setting opened on a 60Hz device),
+        // and callers may pass a Hz value instead of a position.
+        int clampedPosition = position >= 20
+                ? getVncRefreshRatePosition(activity, position)
+                : Math.max(0, Math.min(list.size() - 1, position));
+        showDialog(activity, list, clampedPosition, callback, activity.getString(R.string.refresh_rate));
     }
 
     public static HashMap<String, Object> getVncRefreshRate(int position) {
-        return vncRefreshRate().get(position);
+        ArrayList<HashMap<String, Object>> list = vncRefreshRate();
+        return list.get(clampVncRefreshRatePosition(list, position));
     }
 
     public static String getVncRefreshRateValue(int position) {
-        return Objects.requireNonNull(vncRefreshRate().get(position).get("value")).toString();
+        ArrayList<HashMap<String, Object>> list = vncRefreshRate();
+        return Objects.requireNonNull(list.get(clampVncRefreshRatePosition(list, position)).get("value")).toString();
+    }
+
+    // Accepts either a list position or a Hz value (>= 20) and always returns
+    // a position that exists in the given list.
+    private static int clampVncRefreshRatePosition(ArrayList<HashMap<String, Object>> list, int positionOrHz) {
+        if (positionOrHz >= 20) {
+            int clamped = 0;
+            for (int i = 0; i < list.size(); i++) {
+                int rate = Integer.parseInt(Objects.requireNonNull(list.get(i).get("value")).toString());
+                if (positionOrHz >= rate) {
+                    clamped = i;
+                }
+            }
+            return clamped;
+        }
+        return Math.max(0, Math.min(list.size() - 1, positionOrHz));
+    }
+
+    // Position of a stored Hz value in this device's picker list, clamped to
+    // the fastest rate the device actually supports.
+    public static int getVncRefreshRatePosition(Activity activity, int hz) {
+        return clampVncRefreshRatePosition(vncRefreshRate(activity), hz);
+    }
+
+    // Stored Hz clamped to what this device supports, for display.
+    public static int clampVncRefreshRateHz(Activity activity, int hz) {
+        ArrayList<HashMap<String, Object>> list = vncRefreshRate(activity);
+        int position = clampVncRefreshRatePosition(list, hz);
+        return Integer.parseInt(Objects.requireNonNull(list.get(position).get("value")).toString());
     }
 
     public static void language(Activity activity, int position, UniversalPickerDialog.UniversalPickerDialogCallback callback) {

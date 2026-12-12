@@ -29,6 +29,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
 import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -147,29 +148,29 @@ public class FileUtils {
     }
 
     public static String getFileContents(String filePath) {
-
-        File file = new File(filePath);
-        if(!file.exists())
+        if (filePath == null || filePath.isEmpty())
             return "";
-        StringBuilder builder = new StringBuilder("");
-        try {
-            FileInputStream stream = new FileInputStream(file);
+        File file = new File(filePath);
+        if (!file.exists())
+            return "";
+        StringBuilder builder = new StringBuilder();
+        try (FileInputStream stream = new FileInputStream(file)) {
             byte[] buff = new byte[32768];
-            int bytesRead = 0;
+            int bytesRead;
             while ((bytesRead = stream.read(buff, 0, buff.length)) > 0) {
-                builder.append(new String(buff, "UTF-8"));
+                // Only the bytes actually read; the tail of the buffer holds
+                // stale data from the previous chunk (or zeroes) otherwise.
+                builder.append(new String(buff, 0, bytesRead, StandardCharsets.UTF_8));
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
-
-        String contents = builder.toString();
-        return contents;
+        return builder.toString();
     }
 
     public static void viewVectrasLog(final Activity activity) {
 
-        String contents = FileUtils.getFileContents(Config.logFilePath);
+        String contents = FileUtils.getFileContents(Config.getLogFilePath());
 
         if (contents.length() > 50 * 1024)
             contents = contents.substring(0, 25 * 1024)
@@ -188,7 +189,7 @@ public class FileUtils {
                 } else {
                     try {
                         Intent intent = new Intent(Intent.ACTION_EDIT);
-                        File file = new File(Config.logFilePath);
+                        File file = new File(Config.getLogFilePath());
                         Uri uri = Uri.fromFile(file);
                         intent.setDataAndType(uri, "text/plain");
                         activity.startActivity(intent);
@@ -388,7 +389,8 @@ public class FileUtils {
 
     public static void startLogging() {
 
-        if (Config.logFilePath == null) {
+        final String logFilePath = Config.getLogFilePath();
+        if (logFilePath == null) {
             Log.e(TAG, "Log file is not setup");
             return;
         }
@@ -399,9 +401,13 @@ public class FileUtils {
                 FileOutputStream os = null;
                 File logFile = null;
                 try {
-                    logFile = new File(Config.logFilePath);
+                    logFile = new File(logFilePath);
                     if (logFile.exists()) {
                         logFile.delete();
+                    }
+                    File logParent = logFile.getParentFile();
+                    if (logParent != null && !logParent.exists()) {
+                        logParent.mkdirs();
                     }
                     logFile.createNewFile();
                     Runtime.getRuntime().exec("logcat -c");
@@ -510,7 +516,7 @@ public class FileUtils {
         Uri uri = null;
 
         try {
-            String logFileContents = getFileContents(Config.logFilePath);
+            String logFileContents = getFileContents(Config.getLogFilePath());
             DocumentFile dir = DocumentFile.fromTreeUri(activity, destDir);
 
             //Create the file if doesn't exist
@@ -548,7 +554,7 @@ public class FileUtils {
         File destFileF = new File(destLogFilePath, Config.destLogFilename);
 
         try {
-            String logFileContents = getFileContents(Config.logFilePath);
+            String logFileContents = getFileContents(Config.getLogFilePath());
             FileUtils.saveFileContents(destFileF.getAbsolutePath(), logFileContents);
 
             //success

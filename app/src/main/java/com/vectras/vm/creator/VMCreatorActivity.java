@@ -94,6 +94,11 @@ public class VMCreatorActivity extends AppCompatActivity {
 
     private CreatorUtils utils;
 
+    // True when vmID names a folder that already holds this VM's files (editing, restored
+    // state, or an import being extracted): checkVMID must not regenerate it away.
+    private boolean vmIdLocked = false;
+    private boolean restoredState = false;
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
@@ -205,8 +210,20 @@ public class VMCreatorActivity extends AppCompatActivity {
         binding.lnPreset.setOnClickListener(v -> {
             save();
 
-            UniversalPickerDialog.show(this, VmPresets.list(this), 0, (position, name, value) -> {
+            ArrayList<HashMap<String, Object>> presets = VmPresets.list(this);
+            int selectedPreset = 0;
+            current.normalizeStrings();
+            for (int i = 0; i < presets.size(); i++) {
+                if (current.preset.equals(presets.get(i).get("value"))) {
+                    selectedPreset = i;
+                    break;
+                }
+            }
+
+            UniversalPickerDialog.show(this, presets, selectedPreset, (position, name, value) -> {
                 if (!VmPresets.apply(this, current, value)) return;
+
+                current.preset = value;
 
                 loadConfig(current);
                 checkCreateCommandConfig();
@@ -295,8 +312,9 @@ public class VMCreatorActivity extends AppCompatActivity {
             dialog.show(getSupportFragmentManager(), "advanced_configs_dialog");
         });
 
-        modify = getIntent().getBooleanExtra("MODIFY", false);
-        if (modify) {
+        if (savedInstanceState != null && savedInstanceState.containsKey("vmCreatorCurrent")) {
+            restoreState(savedInstanceState);
+        } else if ((modify = getIntent().getBooleanExtra("MODIFY", false))) {
             binding.collapsingToolbarLayout.setTitle(getString(R.string.edit));
             created = true;
 
@@ -313,6 +331,7 @@ public class VMCreatorActivity extends AppCompatActivity {
                         this::finish);
                 return;
             }
+            vmIdLocked = true;
             loadConfig(editingConfig);
 
 //            vmID = getIntent().getStringExtra("VMID");
@@ -331,29 +350,46 @@ public class VMCreatorActivity extends AppCompatActivity {
                 // Always start from a clean configuration: "current" is static and otherwise still
                 // holds the values of the VM that was created or edited before.
                 setDefault();
-                if (!Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
-                    current.itemExtra = VmFileManager.textMarkToPath(this, vmID, Objects.requireNonNull(getIntent().getStringExtra("romextra")));
+                if (!extra("romextra").isEmpty()) {
+                    current.itemExtra = VmFileManager.textMarkToPath(this, vmID, extra("romextra"));
                 }
 
                 binding.title.setText(getIntent().getStringExtra("romname"));
 
-                if (getIntent().hasExtra("romicon") && !Objects.requireNonNull(getIntent().getStringExtra("romicon")).isEmpty()) {
-                    handleThumbnail(Uri.parse(getIntent().getStringExtra("romicon")));
+                if (!extra("romicon").isEmpty()) {
+                    handleThumbnail(Uri.parse(extra("romicon")));
                 }
 
-                if (Objects.requireNonNull(getIntent().getStringExtra("romfilename")).endsWith(".cvbi")) {
+                String romName = extra("romfilename");
+                String romPath = extra("rompath");
+
+                if (romName.endsWith(".cvbi")) {
                     importRom(
                             getIntent().hasExtra("romuri") ?
                                     Uri.parse(getIntent().getStringExtra("romuri")) :
-                                    null, Objects.requireNonNull(getIntent().getStringExtra("rompath")),
-                            Objects.requireNonNull(getIntent().getStringExtra("romfilename")));
+                                    null, romPath,
+                            romName);
                 } else {
                     addromnowdone = true;
-                    if (!Objects.requireNonNull(getIntent().getStringExtra("rompath")).isEmpty()) {
-                        handleDiskFile(Uri.fromFile(new File((Objects.requireNonNull(getIntent().getStringExtra("rompath"))))), false);
+                    // A path that is not a file cannot be used as the disk; the content URI is then
+                    // the only way to read the file the user dropped or picked.
+                    if (!romPath.isEmpty() && new File(romPath).isFile()) {
+                        handleDiskFile(Uri.fromFile(new File(romPath)), false);
+                    } else if (getIntent().hasExtra("romuri")) {
+                        handleDiskFile(Uri.parse(extra("romuri")), false);
+                    } else if (!romPath.isEmpty()) {
+                        DialogUtils.oneDialog(this,
+                                getString(R.string.oops),
+                                getString(R.string.invalid_file_path_content),
+                                getString(R.string.ok),
+                                true,
+                                R.drawable.warning_48px,
+                                true,
+                                this::finish,
+                                null);
                     }
-                    if (!Objects.requireNonNull(getIntent().getStringExtra("addtodrive")).isEmpty()) {
-                        current.itemPath =  VmFileManager.getPath(vmID, getIntent().getStringExtra("romfilename"));
+                    if (!extra("addtodrive").isEmpty()) {
+                        current.itemPath = VmFileManager.getPath(vmID, romName);
                     } else {
                         current.itemPath = "";
                     }
@@ -405,7 +441,7 @@ public class VMCreatorActivity extends AppCompatActivity {
             }
         }
 
-        utils.removeTemp();
+        if (!restoredState) utils.removeTemp();
 
         checkCreateCommandConfig();
 
@@ -415,6 +451,64 @@ public class VMCreatorActivity extends AppCompatActivity {
                 onBack();
             }
         });
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+
+        if (binding != null && current != null) save();
+
+        outState.putString("vmCreatorVmID", vmID);
+        outState.putString("vmCreatorCurrent", new Gson().toJson(current));
+        outState.putBoolean("vmCreatorCreated", created);
+        outState.putBoolean("vmCreatorModify", modify);
+        outState.putString("vmCreatorThumbnailPath", thumbnailPath);
+        outState.putString("vmCreatorPreviousName", previousName);
+        outState.putBoolean("vmCreatorAddRomNowDone", addromnowdone);
+    }
+
+    /**
+     * Recreation (rotation, process death) restores the exact editing state instead of running
+     * setDefault(), reloading the intent, or auto-creating a disk again.
+     */
+    private void restoreState(Bundle savedInstanceState) {
+        restoredState = true;
+        vmIdLocked = true;
+
+        String savedVmID = savedInstanceState.getString("vmCreatorVmID", "");
+        if (isValidVmID(savedVmID)) vmID = savedVmID;
+
+        created = savedInstanceState.getBoolean("vmCreatorCreated", false);
+        modify = savedInstanceState.getBoolean("vmCreatorModify", false);
+        thumbnailPath = savedInstanceState.getString("vmCreatorThumbnailPath", "");
+        if (thumbnailPath == null) thumbnailPath = "";
+        previousName = savedInstanceState.getString("vmCreatorPreviousName", "");
+        if (previousName == null) previousName = "";
+        addromnowdone = savedInstanceState.getBoolean("vmCreatorAddRomNowDone", false);
+
+        if (modify) binding.collapsingToolbarLayout.setTitle(getString(R.string.edit));
+
+        DataMainRoms restored = null;
+        try {
+            restored = new Gson().fromJson(savedInstanceState.getString("vmCreatorCurrent", ""), DataMainRoms.class);
+        } catch (JsonSyntaxException e) {
+            Log.e(TAG, "restoreState: " + e.getMessage());
+        }
+
+        if (restored == null) restored = new DataMainRoms();
+        restored.normalizeStrings();
+        restored.vmID = vmID;
+        loadConfig(restored);
+        if (!thumbnailPath.isEmpty()) {
+            String pendingThumbnail = utils.getTempPath(VmFileManager.THUMBNAIL_FILE_NAME);
+            updateThumbnailViewer(new File(pendingThumbnail).isFile() ? pendingThumbnail : "");
+        }
+    }
+
+    /** VM ids become folder names, so only a plain whitelist shape may ever be adopted. */
+    private static boolean isValidVmID(String id) {
+        return id != null && id.matches("[A-Za-z0-9_-]{1,64}");
     }
 
     @Override
@@ -434,17 +528,21 @@ public class VMCreatorActivity extends AppCompatActivity {
     }
 
     public void onDestroy() {
-        if (!created && !modify) {
-            new Thread(() -> VmFileManager.delete(this, vmID)).start();
-        } else {
-            new Thread(() -> {
-                VmFileManager.unMarkAllPendingDelete(vmID);
-                VmFileManager.removeAllPendingAddMarkFiles(vmID);
-            }).start();
-        }
+        // A recreation (rotation, process death) is not abandoning the VM: deleting the folder
+        // or the pending temp copies here destroyed the edit that restoreState() brings back.
+        if (isFinishing()) {
+            if (!created && !modify) {
+                new Thread(() -> VmFileManager.delete(this, vmID)).start();
+            } else {
+                new Thread(() -> {
+                    VmFileManager.unMarkAllPendingDelete(vmID);
+                    VmFileManager.removeAllPendingAddMarkFiles(vmID);
+                }).start();
+            }
 
-        modify = false;
-        new Thread(() -> VmFileManager.removeTemp(getApplicationContext(), vmID)).start();
+            modify = false;
+            new Thread(() -> VmFileManager.removeTemp(getApplicationContext(), vmID)).start();
+        }
 
         super.onDestroy();
     }
@@ -487,7 +585,7 @@ public class VMCreatorActivity extends AppCompatActivity {
             try {
                 isProcessingFile = true;
 
-                String filePath = utils.copyToTemp(uri);
+                String filePath = utils.copyToTemp(uri, "add");
 
                 runOnUiThread(() -> DialogUtils.twoDialog(this,
                         getString(R.string.file_added),
@@ -520,11 +618,22 @@ public class VMCreatorActivity extends AppCompatActivity {
 
     private void loadConfig(DataMainRoms vmConfig) {
         if (vmConfig != null) current = vmConfig;
-        if (binding != null && current != null) {
-            if (!current.vmID.isEmpty()) {
+        if (current == null) current = new DataMainRoms();
+        current.normalizeStrings();
+
+        if (binding != null) {
+            if (isValidVmID(current.vmID) && !current.vmID.equals(vmID) && (modify || vmIdLocked)) {
+                // Editing/restoring an existing VM keeps its own id.
                 vmID = current.vmID;
-                checkVMID();
+            } else if (!current.vmID.equals(vmID)) {
+                // An imported or otherwise external config never brings its vmID along: it
+                // could contain "../" or collide with an existing VM. The id this screen
+                // generated (and extracted into) is the one that stays.
+                current.vmID = vmID;
             }
+            // Only an invalid id is regenerated here: this screen's own folder may already
+            // hold files (auto-created disk, import), which is not a collision.
+            if (!isValidVmID(vmID)) checkVMID();
 
             utils = new CreatorUtils(this, vmID);
 
@@ -598,10 +707,34 @@ public class VMCreatorActivity extends AppCompatActivity {
         current.accel = DeviceUtils.is64bit() ? 2 : 1;
     }
 
+    /**
+     * Reads a string extra. Callers used to wrap getStringExtra() in Objects.requireNonNull(), so a
+     * caller that omitted one of the import extras crashed the screen instead of just leaving the
+     * field empty.
+     */
+    private String extra(String key) {
+        String value = getIntent().getStringExtra(key);
+        return value == null ? "" : value;
+    }
+
     private void checkVMID() {
-        if (vmID.isEmpty() || (!modify && VmFileManager.isInUse(vmID))) {
+        if (!isValidVmID(vmID)) {
+            vmID = VMManager.idGenerator();
+            vmIdLocked = false;
+            Log.d(TAG, "Changed to ID:" + vmID);
+            return;
+        }
+
+        if (modify || vmIdLocked) return;
+
+        // A fresh id must not land on a folder that already holds another VM's files.
+        File folder = new File(VmFileManager.quickGetPath(vmID));
+        String[] existing = folder.isDirectory() ? folder.list() : null;
+        while (existing != null && existing.length > 0) {
             vmID = VMManager.idGenerator();
             Log.d(TAG, "Changed to ID:" + vmID);
+            folder = new File(VmFileManager.quickGetPath(vmID));
+            existing = folder.isDirectory() ? folder.list() : null;
         }
     }
 
@@ -701,6 +834,8 @@ public class VMCreatorActivity extends AppCompatActivity {
     }
 
     private void save() {
+        if (current == null) current = new DataMainRoms();
+        current.normalizeStrings();
         current.vmID = vmID;
         current.itemArch = MainSettingsManager.getArch(this);
 
@@ -799,20 +934,12 @@ public class VMCreatorActivity extends AppCompatActivity {
 
             executor.execute(() -> {
                 try {
-                    String _filename = FileUtils.getFileNameFromUri(this, _content_describer);
-                    if (_filename == null || _filename.isEmpty()) {
-                        _filename = String.valueOf(System.currentTimeMillis());
-                    }
+                    String path = utils.copyToTemp(_content_describer, "disk");
 
-                    String path = utils.copyToTemp(_content_describer);
-
-                    String final_filename = _filename;
                     runOnUiThread(() -> {
-                        if ((isFinishing() || isDestroyed())) {
-                            if (!vmID.isEmpty())
-                                FileUtils.delete(new File(VmFileManager.getPath(vmID, final_filename)));
-                            return;
-                        }
+                        // The copy lives in the pending temp folder and is cleaned up with it;
+                        // never delete a same-named file from the VM folder here.
+                        if (isFinishing() || isDestroyed()) return;
                         if (_addtodrive) {
                             current.itemPath = path;
                         }
@@ -859,7 +986,13 @@ public class VMCreatorActivity extends AppCompatActivity {
 
     @SuppressLint("SetTextI18n")
     private void importRom(Uri fileUri, String filePath, String fileName) {
-        if (isFinishing() || isDestroyed()) return;
+        if (filePath == null) filePath = "";
+        if (fileName == null) fileName = "";
+
+        if (isFinishing() || isDestroyed()) {
+            isProcessingFile = false;
+            return;
+        }
 
         if (!(fileName.endsWith(".cvbi") || filePath.endsWith(".cvbi.zip"))) {
             DialogUtils.oneDialog(this,
@@ -872,6 +1005,7 @@ public class VMCreatorActivity extends AppCompatActivity {
                     getIntent().hasExtra("addromnow") ? this::finish : null,
                     getIntent().hasExtra("addromnow") ? this::finish : null
             );
+            isProcessingFile = false;
             return;
         }
 
@@ -891,6 +1025,7 @@ public class VMCreatorActivity extends AppCompatActivity {
                         getIntent().hasExtra("addromnow") ? this::finish : null,
                         getIntent().hasExtra("addromnow") ? this::finish : null
                 );
+                isProcessingFile = false;
                 return;
             }
         } else {
@@ -907,42 +1042,62 @@ public class VMCreatorActivity extends AppCompatActivity {
                     true,
                     null,
                     null);
+            isProcessingFile = false;
             return;
         }
 
+        // The archive is extracted into this screen's freshly generated id; that id is locked
+        // so nothing later swaps it for the id stored inside the archive.
+        vmIdLocked = true;
         isProcessingFile = true;
 
         showProgressDialog(getString(R.string.importing) + "\n" + getString(R.string.please_stay_here));
 
         Log.i(TAG, "importRom: Extracting with " + (isUseUri ? "uri" : "path") + " from " + filePath + " to " + VmFileManager.quickGetPath(vmID));
 
+        String finalFilePath = filePath;
+        String finalFileName = fileName;
         new Thread(() -> {
-            boolean result = isUseUri ? ZipUtils.extract(
-                    this,
-                    fileUri,
-                    VmFileManager.getPath(vmID),
-                    dialogProgressStyleBinding.progressText,
-                    dialogProgressStyleBinding.progressBar
-            ) : ZipUtils.extract(
-                    this,
-                    filePath,
-                    VmFileManager.getPath(vmID),
-                    dialogProgressStyleBinding.progressText,
-                    dialogProgressStyleBinding.progressBar
-            );
+            boolean result;
+            try {
+                result = isUseUri ? ZipUtils.extract(
+                        this,
+                        fileUri,
+                        VmFileManager.getPath(vmID),
+                        dialogProgressStyleBinding.progressText,
+                        dialogProgressStyleBinding.progressBar
+                ) : ZipUtils.extract(
+                        this,
+                        finalFilePath,
+                        VmFileManager.getPath(vmID),
+                        dialogProgressStyleBinding.progressText,
+                        dialogProgressStyleBinding.progressBar
+                );
+            } catch (Exception e) {
+                Log.e(TAG, "importRom: " + e.getMessage());
+                result = false;
+            }
 
+            boolean finalResult = result;
             runOnUiThread(() -> {
                 DialogUtils.safeDismiss(this, progressDialog);
 
                 if (isFinishing() || isDestroyed()) {
+                    isProcessingFile = false;
                     new Thread(() -> VmFileManager.delete(this, vmID)).start();
                     return;
                 }
 
-                if (result) {
-                    afterExtractCVBIFile(fileName);
+                if (finalResult) {
+                    try {
+                        afterExtractCVBIFile(finalFileName);
+                    } finally {
+                        isProcessingFile = false;
+                    }
                 } else {
-                    runOnUiThread(() -> DialogUtils.oneDialog(VMCreatorActivity.this,
+                    // A failed extraction must not leave back navigation blocked forever.
+                    isProcessingFile = false;
+                    DialogUtils.oneDialog(VMCreatorActivity.this,
                             getString(R.string.oops),
                             getString(R.string.could_not_process_cvbi_file_content),
                             getString(R.string.ok),
@@ -950,7 +1105,7 @@ public class VMCreatorActivity extends AppCompatActivity {
                             R.drawable.warning_48px,
                             true,
                             null,
-                            null));
+                            null);
                 }
             });
         }).start();
@@ -958,6 +1113,9 @@ public class VMCreatorActivity extends AppCompatActivity {
 
     @SuppressLint("SetTextI18n")
     private void afterExtractCVBIFile(String _filename) {
+        if (_filename == null) _filename = "";
+        if (current == null) current = new DataMainRoms();
+        current.normalizeStrings();
         isProcessingFile = false;
         binding.ivIcon.setEnabled(true);
         try {
@@ -967,22 +1125,25 @@ public class VMCreatorActivity extends AppCompatActivity {
                     //Error code: CR_CVBI2
                     if (getIntent().hasExtra("addromnow") && !addromnowdone) {
                         addromnowdone = true;
-                        if (Objects.requireNonNull(getIntent().getStringExtra("romextra")).isEmpty()) {
+                        if (extra("romextra").isEmpty()) {
                             setDefault();
                             current.itemPath = _getDiskFile;
                         } else {
-                            if (Objects.requireNonNull(getIntent().getStringExtra("romextra")).contains(Objects.requireNonNull(getIntent().getStringExtra("finalromfilename")))) {
-                                current.itemExtra = Objects.requireNonNull(getIntent().getStringExtra("romextra")).replaceAll(Objects.requireNonNull(getIntent().getStringExtra("finalromfilename")), "\"" + _getDiskFile + "\"");
+                            // "finalromfilename" is only sent by some entry points; without it the
+                            // placeholder in the extra parameters is expanded by textMarkToPath().
+                            String finalRomFileName = extra("finalromfilename");
+                            if (!finalRomFileName.isEmpty() && extra("romextra").contains(finalRomFileName)) {
+                                current.itemExtra = extra("romextra").replace(finalRomFileName, "\"" + _getDiskFile + "\"");
                             } else {
                                 current.itemPath = _getDiskFile;
-                                current.itemExtra = VmFileManager.textMarkToPath(this, vmID, Objects.requireNonNull(getIntent().getStringExtra("romextra")));
+                                current.itemExtra = VmFileManager.textMarkToPath(this, vmID, extra("romextra"));
                             }
                         }
 
                         binding.title.setText(getIntent().getStringExtra("romname"));
 
-                        if (getIntent().hasExtra("romicon") && !Objects.requireNonNull(getIntent().getStringExtra("romicon")).isEmpty()) {
-                            handleThumbnail(Uri.parse(getIntent().getStringExtra("romicon")));
+                        if (!extra("romicon").isEmpty()) {
+                            handleThumbnail(Uri.parse(extra("romicon")));
                         }
                     } else {
                         if (current.itemExtra.isEmpty()) setDefault();
@@ -1011,6 +1172,12 @@ public class VMCreatorActivity extends AppCompatActivity {
 
                 try {
                     DataMainRoms newConfigs = new Gson().fromJson(FileUtils.readFromFile(this, new File(VmFileManager.getConfigFile(vmID))), DataMainRoms.class);
+                    if (newConfigs == null) newConfigs = new DataMainRoms();
+                    newConfigs.normalizeStrings();
+                    // Never adopt the vmID stored in the archive: it is unvalidated, may contain
+                    // "../" or point at an existing VM. This import keeps the fresh id it was
+                    // extracted into.
+                    newConfigs.vmID = vmID;
                     newConfigs.itemExtra = VmFileManager.textMarkToPath(this, vmID, newConfigs.itemExtra);
                     loadConfig(newConfigs);
                 } catch (JsonSyntaxException e) {
@@ -1020,18 +1187,9 @@ public class VMCreatorActivity extends AppCompatActivity {
 
                 JSONObject jObj = new JSONObject(FileUtils.readFromFile(this, new File(VmFileManager.getConfigFile(vmID))));
 
-                if (jObj.has("vmID")) {
-                    if (!jObj.isNull("vmID")) {
-                        if (!jObj.getString("vmID").isEmpty()) {
-                            FileUtils.move(VmFileManager.getConfigFile(vmID), VmFileManager.getConfigFile(jObj.getString("vmID")));
-                            vmID = jObj.getString("vmID");
-                        }
-                    }
-                }
-
-                //It can be deleted because there are few users of the old version.
-                if (!_filename.replace(".cvbi", "").isEmpty())
-                    FileUtils.move(AppConfig.vmFolder + _filename.replace(".cvbi", ""), VmFileManager.getPath(vmID));
+                // The vmID inside the archive is deliberately ignored (see above), and no
+                // folder is moved in by the archive's file name: that name is unvalidated and
+                // could merge another VM's folder into this one.
 
                 if (!jObj.has("drive") && !jObj.has("cdrom") && !jObj.has("qemu")) {
                     DialogUtils.oneDialog(this, getResources().getString(R.string.problem_has_been_detected), getResources().getString(R.string.this_rom_is_missing_too_much_information), R.drawable.warning_24px);
@@ -1080,6 +1238,8 @@ public class VMCreatorActivity extends AppCompatActivity {
     }
 
     private boolean isAllDriveEmpty() {
+        if (current == null) return true;
+        current.normalizeStrings();
         return (current.itemPath.isEmpty() &&
                 current.hd1.isEmpty() &&
                 current.imgCdrom.isEmpty() &&

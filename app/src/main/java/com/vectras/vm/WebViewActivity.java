@@ -3,7 +3,6 @@ package com.vectras.vm;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.StrictMode;
 import android.transition.TransitionManager;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -31,14 +30,15 @@ public class WebViewActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UIUtils.setOnApplyWindowInsetsListener(binding.main);
 
-        StrictMode.VmPolicy.Builder builder = new StrictMode.VmPolicy.Builder();
-        StrictMode.setVmPolicy(builder.build());
-
+        // No VM strict mode override here: it switched the checks off for the whole process.
         binding.webview.getSettings().setJavaScriptEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
         binding.webview.getSettings().setBuiltInZoomControls(true);
         binding.webview.getSettings().setDisplayZoomControls(false);
-        binding.webview.getSettings().setAllowFileAccess(true);
+        // This screen only shows the project's web pages, so local file access is not needed and a
+        // page must not be able to read files through a file:// or content:// URL.
+        binding.webview.getSettings().setAllowFileAccess(false);
+        binding.webview.getSettings().setAllowContentAccess(false);
         binding.webview.getSettings().setDatabaseEnabled(true);
         binding.webview.getSettings().setDomStorageEnabled(true);
 
@@ -99,5 +99,17 @@ public class WebViewActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onDestroy() {
+        // A WebView that is never destroyed keeps its renderer and this Activity alive.
+        if (binding != null && binding.webview != null) {
+            binding.webview.setWebViewClient(null);
+            binding.webview.stopLoading();
+            binding.webview.loadUrl("about:blank");
+            binding.webview.destroy();
+        }
+        super.onDestroy();
     }
 }

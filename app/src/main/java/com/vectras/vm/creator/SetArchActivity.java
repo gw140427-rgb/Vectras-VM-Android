@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.DragAndDropPermissions;
 import android.view.DragEvent;
 import android.view.View;
 
@@ -26,6 +27,9 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
 
     SetArchActivity activity;
     ActivitySetArchBinding binding;
+
+    // Keeps the dropped document readable until this screen hands it over; released in onDestroy.
+    private DragAndDropPermissions dragPermissions;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,16 +55,24 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
             switch (event.getAction()) {
                 case DragEvent.ACTION_DRAG_STARTED:
                     ClipDescription description = event.getClipDescription();
-                    if (description != null) {
+                    if (description != null && description.getMimeTypeCount() > 0) {
                         Log.d("DRAG", "MIME: " + description.getMimeType(0));
                         return true; // Accept to go to event DragEvent.ACTION_DROP
                     }
                     return false;
 
                 case DragEvent.ACTION_DROP:
+                    // Without this the content URI grant ends with the drop and the creator
+                    // cannot read the file. It must be requested during the drop itself.
+                    if (dragPermissions != null) dragPermissions.release();
+                    dragPermissions = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N
+                            ? requestDragAndDropPermissions(event) : null;
+
                     ClipData clipData = event.getClipData();
                     if (clipData != null && clipData.getItemCount() > 0) {
                         Uri uri = clipData.getItemAt(0).getUri();
+                        if (uri == null) return true;
+
                         String filePath = FileUtils.getFilePathFromUri(getApplicationContext(), uri);
 
                         new Thread (() -> {
@@ -68,13 +80,22 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                             if (finalPath == null || finalPath.isEmpty())
                                 finalPath = FileUtils.getPath(this, uri);
 
-                            File file = (finalPath != null && !finalPath.isEmpty()) ? new File(finalPath) : null;
-                            String resolvedPath = finalPath;
+                            // FileUtils can build a /Download/<name> path for a document that is not
+                            // stored there. Only a path that really is a file can be handed over as
+                            // the disk; otherwise the content URI is passed so the creator reads the
+                            // file the way the picker would.
+                            boolean hasUsablePath = finalPath != null && !finalPath.isEmpty()
+                                    && new File(finalPath).isFile();
+                            String resolvedPath = hasUsablePath ? finalPath : "";
+                            String resolvedUri = hasUsablePath ? "" : uri.toString();
+                            String resolvedName = hasUsablePath
+                                    ? new File(finalPath).getName()
+                                    : FileUtils.getFileNameFromUri(this, uri);
 
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
 
-                                if (file != null) {
+                                if (!resolvedPath.isEmpty() || !resolvedUri.isEmpty()) {
                                     Intent intent = new Intent();
                                     intent.setClass(getApplicationContext(), VMCreatorActivity.class);
                                     intent.putExtra("addromnow", "");
@@ -82,7 +103,15 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
                                     intent.putExtra("romname", "");
                                     intent.putExtra("romicon", "");
                                     intent.putExtra("rompath", resolvedPath);
-                                    intent.putExtra("romfilename", file.getName());
+                                    intent.putExtra("romuri", resolvedUri);
+                                    intent.putExtra("romfilename", resolvedName == null || resolvedName.isEmpty()
+                                            ? "disk.img" : resolvedName);
+                                    if (!resolvedUri.isEmpty()) {
+                                        // Hand the read grant to the creator along with the URI,
+                                        // otherwise it only has the string and no permission.
+                                        intent.setData(Uri.parse(resolvedUri));
+                                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                    }
                                     startActivity(intent);
                                     finish();
                                 } else {
@@ -129,5 +158,14 @@ public class SetArchActivity extends AppCompatActivity implements View.OnClickLi
             startActivity(intent);
             finish();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (dragPermissions != null) {
+            dragPermissions.release();
+            dragPermissions = null;
+        }
+        super.onDestroy();
     }
 }

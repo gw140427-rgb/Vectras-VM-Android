@@ -1224,16 +1224,67 @@ public class MainSettingsManager extends AppCompatActivity
         return prefs.getBoolean("showVirtualMouse", false);
     }
 
-    public static void setVncRefreshRate(Context context, int value) {
+    // Refresh rates offered by the VNC settings picker, in Hz. The preference
+    // now stores the Hz value itself; builds before this stored an index into
+    // this same list (0..7, default 4 = 60Hz), so values below the smallest
+    // rate are still read as legacy indices.
+    private static final int[] VNC_REFRESH_RATES_HZ = {20, 25, 30, 45, 60, 75, 90, 120};
+    private static final int DEFAULT_VNC_REFRESH_RATE_HZ = 60;
+
+    private static int clampVncRefreshRateHz(int hz) {
+        int clamped = VNC_REFRESH_RATES_HZ[0];
+        for (int rate : VNC_REFRESH_RATES_HZ) {
+            if (hz >= rate) {
+                clamped = rate;
+            }
+        }
+        return clamped;
+    }
+
+    public static void setVncRefreshRateHz(Context context, int hz) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         SharedPreferences.Editor edit = prefs.edit();
-        edit.putInt("vncRefreshRate", value);
+        edit.putInt("vncRefreshRate", clampVncRefreshRateHz(hz));
         edit.apply();
     }
 
-    public static int getVncRefreshRate(Context context) {
+    public static int getVncRefreshRateHz(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        return prefs.getInt("vncRefreshRate", 4);
+        if (!prefs.contains("vncRefreshRate")) {
+            return DEFAULT_VNC_REFRESH_RATE_HZ;
+        }
+        int raw = prefs.getInt("vncRefreshRate", DEFAULT_VNC_REFRESH_RATE_HZ);
+        if (raw >= VNC_REFRESH_RATES_HZ[0]) {
+            return clampVncRefreshRateHz(raw);
+        }
+        if (raw >= 0 && raw < VNC_REFRESH_RATES_HZ.length) {
+            // Legacy index stored by older builds.
+            return VNC_REFRESH_RATES_HZ[raw];
+        }
+        // Neither a valid Hz value nor a valid legacy index.
+        return DEFAULT_VNC_REFRESH_RATE_HZ;
+    }
+
+    // Legacy accessor kept for callers that index into the picker list
+    // (QemuManager, StartVM): always returns a valid index, never the raw
+    // stored value.
+    public static void setVncRefreshRate(Context context, int value) {
+        if (value >= VNC_REFRESH_RATES_HZ[0]) {
+            setVncRefreshRateHz(context, value);
+        } else {
+            int index = Math.max(0, Math.min(VNC_REFRESH_RATES_HZ.length - 1, value));
+            setVncRefreshRateHz(context, VNC_REFRESH_RATES_HZ[index]);
+        }
+    }
+
+    public static int getVncRefreshRate(Context context) {
+        int hz = getVncRefreshRateHz(context);
+        for (int i = 0; i < VNC_REFRESH_RATES_HZ.length; i++) {
+            if (VNC_REFRESH_RATES_HZ[i] == hz) {
+                return i;
+            }
+        }
+        return 4;
     }
 
     public static void setEdgeToEdgeVnc(Context context, Boolean _boolean) {

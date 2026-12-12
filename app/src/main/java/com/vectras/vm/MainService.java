@@ -145,7 +145,7 @@ public class MainService extends Service {
                         if (!VMManager.isExecutedCommandError(command, log, commandContext)) {
                             if (!SettingsData.alwaysShowLog(commandContext) && status == terminal2.SUCCESS) return;
 
-                            String finalLog = log.contains(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) ? log.substring(0, log.lastIndexOf(MainStartVM.TAG_FINISHED_WITHOUT_ERROR) - 1) : log;
+                            String finalLog = stripFinishedMarker(log);
 
                             // One line cause first, then the raw log for anyone who wants the details.
                             String diagnosis = QemuDiagnostics.summarize(commandContext, log, status);
@@ -193,6 +193,19 @@ public class MainService extends Service {
                 });
             }
         });
+    }
+
+    /**
+     * Removes the "finished without error" marker and the line before it from the log shown to the
+     * user. The old substring() call used index - 1 unconditionally, which threw
+     * StringIndexOutOfBoundsException when the marker was the first line of the log.
+     */
+    private static String stripFinishedMarker(String log) {
+        int markerIndex = log.lastIndexOf(MainStartVM.TAG_FINISHED_WITHOUT_ERROR);
+        if (markerIndex <= 0) return log;
+
+        int cut = log.lastIndexOf('\n', markerIndex - 1);
+        return cut > 0 ? log.substring(0, cut) : log.substring(0, markerIndex);
     }
 
     private static boolean isUsableActivity(Context context) {

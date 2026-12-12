@@ -33,20 +33,23 @@ public class AppUpdater extends AsyncTask<String, String, String> {
 
     @Override
     protected String doInBackground(String... strings) {
+        HttpURLConnection conn = null;
         try {
             StringBuilder sb = new StringBuilder();
 			URL url = new URL(AppConfig.updateJson);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(30000);
             conn.setReadTimeout(30000);
             conn.setRequestMethod("GET");
             conn.connect();
 
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-            String response;
+            // The connection and its reader were never closed, so each update check leaked them.
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                String response;
 
-            while ((response = br.readLine()) != null) {
-                sb.append(response);
+                while ((response = br.readLine()) != null) {
+                    sb.append(response);
+                }
             }
 			return sb.toString();
         } catch (ExceptionInInitializerError ex) {
@@ -57,6 +60,8 @@ public class AppUpdater extends AsyncTask<String, String, String> {
             e.printStackTrace();
             return "Error on getting data: " + e.getMessage();
 
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

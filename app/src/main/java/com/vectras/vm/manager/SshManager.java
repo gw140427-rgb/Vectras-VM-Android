@@ -36,7 +36,11 @@ public class SshManager {
 
     /**
      * The port that will actually be forwarded: the configured one, moved forward while it is
-     * taken by another app on this device.
+     * taken by another app on this device. Returns -1 when every candidate is taken; callers
+     * must check for a non-positive result and boot without forwarding (or keep SSH off) rather
+     * than putting the occupied port into the QEMU command line, which fails the whole boot.
+     * Note the running VM itself occupies its forwarded port, so this must not be used to
+     * re-resolve the port of a VM that is already up.
      */
     public static int resolvePort(int configuredPort) {
         int port = configuredPort > 0 && configuredPort < 65536 ? configuredPort : DEFAULT_PORT;
@@ -52,7 +56,8 @@ public class SshManager {
             }
         }
 
-        return port;
+        Log.w(TAG, "resolvePort: no free port near " + port + ", SSH forwarding unavailable.");
+        return -1;
     }
 
     public static boolean isPortInUse(int port) {
@@ -132,10 +137,19 @@ public class SshManager {
         }
     }
 
-    /** Persists the SSH settings of a VM. */
+    /**
+     * Persists the SSH settings of a VM. A non-positive port is the "no free port" sentinel from
+     * {@link #resolvePort}: SSH then stays off instead of being saved as on with a port that
+     * cannot be forwarded, and the previously configured port is kept for the next attempt.
+     */
     public static void saveConfig(@NonNull DataMainRoms config, boolean enabled, int port) {
-        config.sshForward = enabled;
-        config.sshPort = port > 0 && port < 65536 ? port : DEFAULT_PORT;
+        if (port > 0 && port < 65536) {
+            config.sshPort = port;
+            config.sshForward = enabled;
+        } else {
+            if (config.sshPort <= 0 || config.sshPort >= 65536) config.sshPort = DEFAULT_PORT;
+            config.sshForward = false;
+        }
         VMManager.replaceToVMList(-1, config.vmID, config);
     }
 }

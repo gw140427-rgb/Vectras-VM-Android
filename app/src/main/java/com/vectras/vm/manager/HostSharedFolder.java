@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 
 import com.vectras.vm.R;
 import com.vectras.vm.utils.ClipboardUltils;
@@ -11,11 +12,89 @@ import com.vectras.vm.utils.DialogUtils;
 import com.vectras.vm.utils.ProgressDialog;
 import com.vectras.vterm.Terminal2;
 
+import java.io.File;
+import java.io.FileWriter;
+
+/**
+ * A tiny HTTP server the guest can reach at 10.0.2.2 to exchange files with the host.
+ *
+ * It serves a dedicated folder, not the whole Downloads directory, and it can be stopped from
+ * the same dialog that starts it; before, Downloads stayed exposed on the port until the app
+ * process died. The server also accepts PUT, which is what the advertised
+ * {@code curl -T} upload command needs: python's stock http.server answers it with 501.
+ */
 public class HostSharedFolder {
     public static final String TAG = "HostSharedFolder";
     public static final String MAIN_URL = "http://10.0.2.2:19000";
     public static final String EX_UPLOAD_COMMAND = "curl -T myfile.txt http://10.0.2.2:19000/myfile.txt";
-    public static final String SHARED_DIR = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getAbsolutePath();
+    /** Dedicated exchange folder inside Downloads, so the rest of Downloads is not exposed. */
+    public static final String SHARED_DIR = new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "NeoVM-Shared").getAbsolutePath();
+
+    private static final String SERVER_SCRIPT = "neovm_shared_server.py";
+    private static final int PORT = 19000;
+
+    /**
+     * Minimal file server: GET/HEAD from SimpleHTTPRequestHandler plus PUT uploads confined to
+     * the served directory. Written into the app files dir, never into the shared folder itself.
+     */
+    private static final String SERVER_SOURCE = String.join("\n",
+            "import os",
+            "import sys",
+            "from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer",
+            "from urllib.parse import unquote, urlparse",
+            "",
+            "ROOT = os.path.abspath(sys.argv[2])",
+            "",
+            "class Handler(SimpleHTTPRequestHandler):",
+            "    def __init__(self, *args, **kwargs):",
+            "        super().__init__(*args, directory=ROOT, **kwargs)",
+            "",
+            "    def do_PUT(self):",
+            "        rel = unquote(urlparse(self.path).path).lstrip('/')",
+            "        dest = os.path.abspath(os.path.join(ROOT, rel))",
+            "        if not rel or os.path.commonpath([ROOT, dest]) != ROOT:",
+            "            self.send_error(403)",
+            "            return",
+            "        try:",
+            "            length = int(self.headers.get('Content-Length') or 0)",
+            "        except ValueError:",
+            "            self.send_error(400)",
+            "            return",
+            "        os.makedirs(os.path.dirname(dest), exist_ok=True)",
+            "        remaining = length",
+            "        with open(dest, 'wb') as out:",
+            "            while remaining > 0:",
+            "                chunk = self.rfile.read(min(65536, remaining))",
+            "                if not chunk:",
+            "                    break",
+            "                out.write(chunk)",
+            "                remaining -= len(chunk)",
+            "        self.send_response(201)",
+            "        self.send_header('Content-Length', '0')",
+            "        self.end_headers()",
+            "",
+            "ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()",
+            "");
+
+    private static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    private static boolean isRunning(Terminal2 terminal2) {
+        return !terminal2.executeOnThisThread("pgrep -f " + shellQuote(SERVER_SCRIPT)).trim().isEmpty();
+    }
+
+    /** Stops the shared-folder server (including one started by an older build). */
+    public static void stop(Context context) {
+        new Thread(() -> {
+            Terminal2 terminal2 = new Terminal2(context);
+            terminal2.executeOnThisThread("pkill -f " + shellQuote(SERVER_SCRIPT) + " 2>/dev/null");
+            // Builds before this one ran a bare http.server on the same port with no stop path.
+            terminal2.executeOnThisThread("pkill -f 'http.server " + PORT + "' 2>/dev/null");
+        }).start();
+    }
 
     public static void start(Context context) {
         ProgressDialog progressDialog = new ProgressDialog(context);
@@ -28,13 +107,30 @@ public class HostSharedFolder {
 
             Terminal2 terminal2 = new Terminal2(context);
 
-            if (terminal2.executeOnThisThread("pgrep -f 'http.server 19000'").isEmpty()) {
+            if (!isRunning(terminal2)) {
+                // An older build's server would still hold the port and expose Downloads.
+                terminal2.executeOnThisThread("pkill -f 'http.server " + PORT + "' 2>/dev/null");
+
                 if (!terminal2.executeOnThisThread("which python3").contains("python3"))
                     terminal2.executeOnThisThread("apk add python3");
 
-                new Terminal2(context).execute("python3 -m http.server 19000 --bind 127.0.0.1 --directory " + SHARED_DIR);
+                File sharedDir = new File(SHARED_DIR);
+                if (!sharedDir.isDirectory() && !sharedDir.mkdirs()) {
+                    terminal2.executeOnThisThread("mkdir -p " + shellQuote(SHARED_DIR));
+                }
 
-                isRuning = !terminal2.executeOnThisThread("sleep 1; pgrep -f 'http.server 19000'").isEmpty();
+                File script = new File(context.getFilesDir(), SERVER_SCRIPT);
+                try (FileWriter writer = new FileWriter(script)) {
+                    writer.write(SERVER_SOURCE);
+                } catch (Exception e) {
+                    // Reported through the not-running dialog below.
+                }
+
+                new Terminal2(context).execute("python3 " + shellQuote(script.getAbsolutePath())
+                        + " " + PORT + " " + shellQuote(SHARED_DIR));
+
+                isRuning = !terminal2.executeOnThisThread(
+                        "sleep 1; pgrep -f " + shellQuote(SERVER_SCRIPT)).trim().isEmpty();
             } else {
                 isRuning = true;
             }
@@ -49,13 +145,16 @@ public class HostSharedFolder {
                             String.format(context.getString(R.string.host_shared_folder_format_content), MAIN_URL, EX_UPLOAD_COMMAND),
                             context.getString(R.string.copy_link),
                             context.getString(R.string.copy_upload_command),
-                            context.getString(R.string.close),
+                            context.getString(R.string.stop),
                             true,
                             R.drawable.folder_24px,
                             true,
                             () -> ClipboardUltils.copyToClipboard(context, MAIN_URL),
                             () -> ClipboardUltils.copyToClipboard(context, EX_UPLOAD_COMMAND),
-                            null,
+                            () -> {
+                                stop(context);
+                                Toast.makeText(context, R.string.done, Toast.LENGTH_SHORT).show();
+                            },
                             null
                     );
                 } else {

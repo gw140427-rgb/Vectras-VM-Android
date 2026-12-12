@@ -36,6 +36,23 @@ public class QmpSender {
     public static boolean isShowErrorDialog = true;
 
     public static String send(String command) {
+        return send(command, null);
+    }
+
+    /**
+     * Sends a human-monitor command to one named VM. The QMP socket is per VM, so the vmId is
+     * passed down to {@link QmpClient} instead of trusting the global {@link Config#vmID}, which
+     * may point at a different running VM than the one the user selected.
+     */
+    public static String send(String command, String vmId) {
+        // An external QMP server has no per-VM socket to select, so a command for another VM
+        // would silently land on the connected one. Refuse it instead.
+        if (QmpClient.allow_external && vmId != null && !vmId.trim().isEmpty()
+                && !vmId.equals(Config.vmID)) {
+            Log.w(TAG, "send: external QMP is connected to " + Config.vmID + ", not " + vmId);
+            return SEND_FAILED_MESSAGE;
+        }
+
         JsonObject arguments = new JsonObject();
         arguments.addProperty("command-line", command);
 
@@ -43,12 +60,20 @@ public class QmpSender {
         payload.addProperty("execute", "human-monitor-command");
         payload.add("arguments", arguments);
 
-        return getResult(QmpClient.sendCommand(payload.toString()));
+        return getResult(QmpClient.sendCommand(payload.toString(), vmId));
     }
 
+    /**
+     * Extracts the human-monitor output from a QMP reply. Only a reply that actually carries a
+     * "return" produces output (which may legitimately be empty); an empty reply, a greeting or
+     * event with no terminal reply, and unparseable text are all failures. Returning "" for
+     * those used to make a dead QEMU look like a successful command.
+     */
     public static String getResult(String response) {
+        if (response == null || response.trim().isEmpty()) return SEND_FAILED_MESSAGE;
+
         try {
-            String result = "";
+            String result = null;
 
             JsonReader reader = new JsonReader(new StringReader(response));
             reader.setStrictness(Strictness.LENIENT);
@@ -58,15 +83,23 @@ public class QmpSender {
 
                 if (obj.has("return")) {
                     JsonElement returnVal = obj.get("return");
-                    result = returnVal.isJsonPrimitive()
-                            ? returnVal.getAsString()
-                            : returnVal.toString();
+                    if (returnVal == null || returnVal.isJsonNull()) {
+                        result = "";
+                    } else {
+                        result = returnVal.isJsonPrimitive()
+                                ? returnVal.getAsString()
+                                : returnVal.toString();
+                    }
                 }
 
                 if (obj.has("error")) {
-                    result = obj.getAsJsonObject("error")
-                            .get("desc").getAsString();
+                    result = describeError(obj.get("error"));
                 }
+            }
+
+            if (result == null) {
+                Log.d(TAG, "getResult: no return/error in reply: " + response);
+                return SEND_FAILED_MESSAGE;
             }
 
             Log.d(TAG, "getResult: " + result);
@@ -77,11 +110,42 @@ public class QmpSender {
         }
     }
 
+    /** The QMP error object is {class, desc}; a bare string is also possible. */
+    private static String describeError(JsonElement error) {
+        if (error == null || error.isJsonNull()) return SEND_FAILED_MESSAGE;
+        if (!error.isJsonObject()) return error.toString();
+
+        JsonObject object = error.getAsJsonObject();
+        JsonElement desc = object.get("desc");
+        if (desc != null && !desc.isJsonNull()) return desc.getAsString();
+        JsonElement clazz = object.get("class");
+        if (clazz != null && !clazz.isJsonNull()) return clazz.getAsString();
+        return SEND_FAILED_MESSAGE;
+    }
+
+    /**
+     * Quotes a value for a human monitor command. The human monitor splits on whitespace and
+     * honours double quotes, so a file name with a quote in it could otherwise end the argument
+     * early and append commands of its own.
+     */
+    public static String quoteMonitorArgument(String value) {
+        String text = value == null ? "" : value;
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    /**
+     * True only for the verified empty "return" of a human-monitor command. That is the one way
+     * {@link #send} can produce an empty string now: connection/EOF/timeout failures and replies
+     * without a "return" come back as {@link #SEND_FAILED_MESSAGE}, and QEMU errors come back as
+     * their message. Only pass results of {@link #send} (or wrappers around it) here; a null or
+     * a hand-made empty string is not evidence that anything ran.
+     */
     public static boolean isSuccess(String response) {
-        return response.trim().isEmpty();
+        return response != null && response.trim().isEmpty();
     }
 
     public static boolean isDeviceNotFound(String response) {
+        if (response == null) return false;
         return response.trim().startsWith("Error: Device '") && response.trim().endsWith("not found");
     }
 
@@ -122,11 +186,11 @@ public class QmpSender {
     }
 
     public static String migrate() {
-        return send("migrate \"exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID) + "\"");
+        return send("migrate " + quoteMonitorArgument("exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID)));
     }
 
     public static boolean takeScreenshot() {
-        return isSuccess(send("screendump " + VmFileManager.getScreenshotPpm(VectrasApp.getContext(), Config.vmID)));
+        return isSuccess(send("screendump " + quoteMonitorArgument(VmFileManager.getScreenshotPpm(VectrasApp.getContext(), Config.vmID))));
     }
 
     public static String getAllDevice() {
@@ -142,7 +206,7 @@ public class QmpSender {
             return changeOpticalDisc1(context, filePath);
         }
 
-        return "";
+        return SEND_FAILED_MESSAGE;
     }
 
     public static String ejectOpticalDisc(Context context, String infoBlock) {
@@ -154,7 +218,7 @@ public class QmpSender {
             return ejectOpticalDisc1(context);
         }
 
-        return "";
+        return SEND_FAILED_MESSAGE;
     }
 
     public static String changeOpticalDisc1(Context context, String filePath) {
@@ -219,7 +283,7 @@ public class QmpSender {
             return changeSecondaryOpticalDisc2(context, filePath);
         }
 
-        return "";
+        return SEND_FAILED_MESSAGE;
     }
 
     public static String ejectDynamicSecondaryOpticalDisc(Context context, String infoBlock) {
@@ -243,7 +307,7 @@ public class QmpSender {
             return ejectSecondaryOpticalDisc2(context);
         }
 
-        return "";
+        return SEND_FAILED_MESSAGE;
     }
 
     public static String changeSecondaryOpticalDisc1(Context context, String filePath) {
@@ -361,9 +425,9 @@ public class QmpSender {
     }
 
     public static String changeDevice(String deviceId, String filePath) {
-        if (filePath.trim().isEmpty()) return ejectDevice(deviceId);
+        if (filePath == null || filePath.trim().isEmpty()) return ejectDevice(deviceId);
 
-        return send("change " + deviceId + " \"" + filePath + "\"");
+        return send("change " + deviceId + " " + quoteMonitorArgument(filePath));
     }
 
     public static void quickEjectDevice(Context context, String deviceId) {

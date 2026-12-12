@@ -140,8 +140,8 @@ public class BoardConfigsDialog extends BottomSheetDialogFragment {
             int postion = 11;
             boolean markSelected = false;
 
-            if (binding.tietMemory.getText() != null && !binding.tietMemory.getText().toString().isEmpty()) {
-                int current = Integer.parseInt(binding.tietMemory.getText().toString());
+            int current = parseIntOrZero(binding.tietMemory.getText() == null ? "" : binding.tietMemory.getText().toString());
+            if (current > 0) {
                 int nearest = Integer.MAX_VALUE;
                 ArrayList<HashMap<String, Object>> list = ListManager.memoryCapacity(requireContext(), MainSettingsManager.getArch(requireContext()));
 
@@ -172,7 +172,10 @@ public class BoardConfigsDialog extends BottomSheetDialogFragment {
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(Editable editable) {
-                if (!editable.toString().isEmpty() && Integer.parseInt(editable.toString()) >= warningMemory) {
+                // The field is edited one character at a time: a half typed or very long value used
+                // to throw a NumberFormatException here.
+                int memory = parseIntOrZero(editable.toString());
+                if (memory >= warningMemory) {
                     binding.cpiMemory.setError(getString(R.string.capacity_too_large));
                 } else {
                     binding.cpiMemory.setError(null);
@@ -198,9 +201,17 @@ public class BoardConfigsDialog extends BottomSheetDialogFragment {
         binding.cbvBattery.setChecked(configs.battery);
     }
 
+    private static int parseIntOrZero(String value) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private void save() {
         configs.nvirt = binding.cbvNestedVirtualization.isChecked();
-        configs.memory = binding.tietMemory.getText() == null || binding.tietMemory.getText().toString().isEmpty() ? 0 : Integer.parseInt(binding.tietMemory.getText().toString());
+        configs.memory = parseIntOrZero(binding.tietMemory.getText() == null ? "" : binding.tietMemory.getText().toString());
         configs.battery = binding.cbvBattery.isChecked();
     }
 }

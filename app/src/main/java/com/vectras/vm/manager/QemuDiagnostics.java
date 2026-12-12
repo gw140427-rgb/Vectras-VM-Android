@@ -115,14 +115,25 @@ public class QemuDiagnostics {
             return new Diagnosis(CAUSE_IMAGE_CORRUPT, R.string.diagnosis_image_corrupt);
         }
 
+        // These used to match the bare words "snapshot" and "tpm", so an ordinary log line that
+        // mentioned either was reported as that failure. Only the error wordings count now.
         if (containsAny(text,
-                "snapshot",
                 "error while loading vm state",
-                "could not load snapshot")) {
+                "could not load snapshot",
+                "error while loading snapshot",
+                "snapshot does not exist",
+                "snapshot not found",
+                "invalid snapshot",
+                "could not delete snapshot")) {
             return new Diagnosis(CAUSE_SNAPSHOT, R.string.diagnosis_snapshot);
         }
 
-        if (containsAny(text, "swtpm", "tpm", "tpmdev")) {
+        if (containsAny(text,
+                "swtpm",
+                "tpmdev",
+                "could not open tpm",
+                "tpm device",
+                "error: tpm")) {
             return new Diagnosis(CAUSE_TPM, R.string.diagnosis_tpm);
         }
 
@@ -138,7 +149,7 @@ public class QemuDiagnostics {
         if (containsAny(text,
                 "unable to find cpu model",
                 "unknown cpu",
-                "cpu model",
+                "cpu model not supported",
                 "requested feature",
                 "unsupported cpu")) {
             return new Diagnosis(CAUSE_CPU_MODEL, R.string.diagnosis_cpu_model);
@@ -160,6 +171,10 @@ public class QemuDiagnostics {
         if (containsAny(text, "killed") || status == 137) {
             return new Diagnosis(CAUSE_MEMORY, R.string.diagnosis_memory);
         }
+
+        // A command that exited with status 0 finished as asked. Its log is then just output, not
+        // a failure, so the caller must not be told that something went wrong.
+        if (status == 0) return null;
 
         return new Diagnosis(CAUSE_UNKNOWN, R.string.diagnosis_unknown);
     }

@@ -39,12 +39,24 @@ public class TarUtils {
                 if (entry.isDirectory()) {
                     continue;
                 }
+
+                // Every entry is checked here as well; the caller's single up front check does not
+                // protect a second extraction path.
+                if (!isSafePath(entry.getName(), out.getAbsolutePath())) {
+                    Log.w(TAG, "decompress: skipped " + entry.getName());
+                    continue;
+                }
+
                 File curfile = new File(out, entry.getName());
                 File parent = curfile.getParentFile();
-                if (!parent.exists()) {
+                if (parent != null && !parent.exists()) {
                     parent.mkdirs();
                 }
-                IOUtils.copy(fin, new FileOutputStream(curfile));
+
+                // The output stream was never closed, so the file stayed locked (descriptor leak).
+                try (FileOutputStream fileOutputStream = new FileOutputStream(curfile)) {
+                    IOUtils.copy(fin, fileOutputStream);
+                }
             }
         }
     }
