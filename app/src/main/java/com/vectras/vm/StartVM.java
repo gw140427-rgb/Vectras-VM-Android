@@ -480,7 +480,7 @@ public class StartVM {
         } else if (MainSettingsManager.getVmUi(context).equals("SPICE")) {
             // SPICE has no ticketing here, so it must not listen on every interface: that would
             // give anyone on the network an unauthenticated console.
-            params += "-spice port=6999,disable-ticketing=on,addr=" + Config.defaultVNCHost;
+            params += "-spice port=6999,disable-ticketing=on,addr=127.0.0.1";
         } else if (MainSettingsManager.getVmUi(context).equals("X11")) {
             params += "-display ";
             params += MainSettingsManager.getUseSdl(context) ? "sdl" : "gtk";
