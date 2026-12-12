@@ -118,7 +118,7 @@ public class RomOptionsDialog {
                 }).start();
             });
 
-            if (vmConfig.isUseDefaultBios && FirmwareManager.isAVarFileExist(VmFileManager.getPath(vmConfig.vmID)) && !VMManager.isNeedLoadMigrate()) {
+            if (vmConfig.isUseDefaultBios && FirmwareManager.isAVarFileExist(VmFileManager.getPath(vmConfig.vmID)) && !VMManager.isNeedLoadMigrate(vmConfig.vmID)) {
                 v.findViewById(R.id.ln_reset_uefi_bios).setOnClickListener(v7 -> {
                     DialogUtils.twoDialog(
                             activity,
@@ -134,7 +134,7 @@ public class RomOptionsDialog {
                                 progressDialog.show();
 
                                 new Thread(() -> {
-                                    FirmwareManager.erase();
+                                    FirmwareManager.erase(VmFileManager.getPath(vmConfig.vmID));
                                     activity.runOnUiThread(() -> {
                                         progressDialog.dismiss();
                                         Toast.makeText(activity, activity.getString(R.string.done), Toast.LENGTH_LONG).show();

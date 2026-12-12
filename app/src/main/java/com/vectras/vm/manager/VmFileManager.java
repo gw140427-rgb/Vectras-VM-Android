@@ -3,6 +3,7 @@ package com.vectras.vm.manager;
 import android.content.Context;
 import android.util.Log;
 
+import com.vectras.qemu.Config;
 import com.vectras.vm.AppConfig;
 import com.vectras.vm.utils.FileUtils;
 
@@ -33,7 +34,11 @@ public class VmFileManager {
 
 
     public static boolean hide(String vmId) {
-        return FileUtils.rename(getPath(vmId), HIDE_VM_SUFFIX + vmId);
+        if (!isValidVmId(vmId) || vmId.startsWith(HIDE_VM_SUFFIX)) return false;
+        File source = new File(quickGetPath(vmId));
+        File target = new File(quickGetPathHide(vmId));
+        if (!source.isDirectory() || target.exists()) return false;
+        return FileUtils.rename(source.getAbsolutePath(), HIDE_VM_SUFFIX + vmId);
     }
 
     public static String replaceToHide(String vmId, String content) {
@@ -49,19 +54,45 @@ public class VmFileManager {
     }
 
     public static boolean visible(String vmId) {
-        return FileUtils.rename(getPath(HIDE_VM_SUFFIX + vmId), vmId);
+        if (!isValidVmId(vmId)) return false;
+        String visibleId = vmId.startsWith(HIDE_VM_SUFFIX) ? vmId.substring(1) : vmId;
+        if (!isValidVmId(visibleId)) return false;
+        File source = new File(quickGetPathHide(visibleId));
+        File target = new File(quickGetPath(visibleId));
+        if (!source.isDirectory() || target.exists()) return false;
+        return FileUtils.rename(source.getAbsolutePath(), visibleId);
+    }
+
+    private static boolean isValidVmId(String vmId) {
+        return vmId != null && !vmId.isEmpty()
+                && !vmId.contains("/") && !vmId.contains("\\")
+                && !".".equals(vmId) && !"..".equals(vmId);
     }
 
     public static boolean mark(String filePath, String mark) {
-        String fileName = new File (filePath).getName();
-        String parent = new File (filePath).getParent();
-        return FileUtils.move(filePath, new File(parent, mark + fileName).getAbsolutePath());
+        if (filePath == null || mark == null || mark.isEmpty()) return false;
+        File source = new File(filePath);
+        if (!source.exists() || source.getName().startsWith(mark)) return false;
+        String parent = source.getParent();
+        if (parent == null) return false;
+        File target = new File(parent, mark + source.getName());
+        if (target.exists()) return false;
+        return FileUtils.move(filePath, target.getAbsolutePath());
     }
 
     public static boolean unMark(String filePath, String mark) {
-        String fileName = new File (filePath).getName().substring(mark.length());
-        String parent = new File (filePath).getParent();
-        return FileUtils.move(filePath, new File(parent, fileName).getAbsolutePath());
+        if (filePath == null || mark == null || mark.isEmpty()) return false;
+        File source = new File(filePath);
+        // Only strip the mark when it is really there: blindly cutting mark.length()
+        // characters renamed files that were never marked.
+        if (!source.exists() || !source.getName().startsWith(mark)) return false;
+        String fileName = source.getName().substring(mark.length());
+        if (fileName.isEmpty()) return false;
+        String parent = source.getParent();
+        if (parent == null) return false;
+        File target = new File(parent, fileName);
+        if (target.exists()) return false;
+        return FileUtils.move(filePath, target.getAbsolutePath());
     }
 
     public static void unMarkAll(String vmId, String mark) {
@@ -82,16 +113,64 @@ public class VmFileManager {
         }
     }
 
+    /**
+     * Startup cleanup (audit 17). Only items the app itself created as temporary are
+     * removed: leftover quick_run_ folders and per-VM cache temp folders. Empty VM
+     * folders/files are left alone (an empty folder can be a VM whose disk lives
+     * elsewhere), and the temp folder of a VM that is still running is never touched,
+     * because QEMU may be using its ACPI tables, audio stream or screenshot files.
+     */
     public static void quickCleanUp(Context context) {
+        if (context == null) return;
+
         ArrayList<String> fileList = new ArrayList<>();
         FileUtils.getAListOfAllFilesAndFoldersInADirectory(AppConfig.vmFolder, fileList);
         for (int position = 0; position < fileList.size(); position++) {
-            if (FileUtils.isEmpty(fileList.get(position))
-                    || new File(fileList.get(position)).getName().startsWith("quick_run_"))
-                FileUtils.delete(fileList.get(position));
+            File item = new File(fileList.get(position));
+            String name = item.getName();
+            boolean isAppTemp = name.startsWith("quick_run_")
+                    || name.startsWith(".neovm-extract-");
+            if (isAppTemp && item.isDirectory() && !isVmRunning(name)) {
+                FileUtils.delete(item);
+            }
         }
 
-        removeTemp(context, "");
+        removeStaleTemp(context);
+    }
+
+    private static boolean isVmRunning(String vmId) {
+        return vmId != null && !vmId.isEmpty()
+                && FileUtils.isFileExists(Config.getLocalQMPSocketPath(vmId));
+    }
+
+    /**
+     * Deletes stale per-VM temp folders from both cache locations. The temp root
+     * itself and the folder of any running VM are kept; removeTemp(context, "")
+     * used to delete the whole root, running VMs included.
+     */
+    private static void removeStaleTemp(Context context) {
+        ArrayList<File> tempRoots = new ArrayList<>();
+        File externalCacheDir = context.getExternalCacheDir();
+        if (externalCacheDir != null) tempRoots.add(new File(externalCacheDir, "temp"));
+        if (context.getCacheDir() != null) tempRoots.add(new File(context.getCacheDir(), "temp"));
+
+        ArrayList<String> seenRoots = new ArrayList<>();
+        for (File tempRoot : tempRoots) {
+            try {
+                String canonical = tempRoot.getCanonicalPath();
+                if (seenRoots.contains(canonical)) continue;
+                seenRoots.add(canonical);
+            } catch (Exception ignored) {
+                continue;
+            }
+
+            File[] children = tempRoot.listFiles();
+            if (children == null) continue;
+            for (File child : children) {
+                if (isVmRunning(child.getName())) continue;
+                FileUtils.delete(child);
+            }
+        }
     }
 
     public static boolean isInUse(String vmId) {

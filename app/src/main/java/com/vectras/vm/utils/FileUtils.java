@@ -22,7 +22,6 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -50,7 +49,10 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.InputStreamReader;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  *
@@ -577,106 +579,270 @@ public class FileUtils {
     }
 
     public static boolean createDirectory(String path) {
+        if (path == null || path.isEmpty()) return false;
         File dir = new File(path);
         if (!dir.exists()) {
-            return dir.mkdirs();
+            return dir.mkdirs() && dir.isDirectory();
         }
-        return true;
+        return dir.isDirectory();
     }
 
     public static boolean rename(String path, String newName) {
-        if (!isFileExists(path) || newName.isEmpty()) return false;
+        if (path == null || newName == null || newName.isEmpty()
+                || newName.contains("/") || newName.contains("\\")
+                || ".".equals(newName) || "..".equals(newName)) return false;
+        if (!isFileExists(path)) return false;
         String parent = new File(path).getParent();
         if (parent == null) return false;
         return move(path, parent + "/" + newName);
     }
 
     public static boolean moveToFolder(String src, String dst) {
-        createDirectory(dst);
-        return move(src, dst + "/" + new File(src).getName());
+        if (src == null || dst == null || dst.isEmpty()) return false;
+        File srcFile = new File(src);
+        if (!srcFile.exists()) return false;
+        File dstFolder = new File(dst);
+        if (dstFolder.exists() && !dstFolder.isDirectory()) return false;
+        if (!createDirectory(dst)) return false;
+
+        // A folder move (recycle bin, pending files) must not merge into or overwrite an
+        // entry that is already there: keep both under a unique name instead.
+        File target = uniqueDestination(new File(dstFolder, srcFile.getName()));
+        return move(src, target.getAbsolutePath());
     }
 
+    private static File uniqueDestination(File target) {
+        if (!target.exists()) return target;
+        String name = target.getName();
+        String base = name;
+        String extension = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            extension = name.substring(dot);
+        }
+        File parent = target.getParentFile();
+        for (int i = 1; ; i++) {
+            File candidate = new File(parent, base + " (" + i + ")" + extension);
+            if (!candidate.exists()) return candidate;
+        }
+    }
+
+    /**
+     * Moves a file or folder without ever merging into or overwriting an existing
+     * destination (audit 12). A collision, a missing source, src == dst, or moving a
+     * folder into itself aborts and returns false. When rename is not possible the copy
+     * is verified before the source is deleted, and a failed copy removes its partial
+     * destination and returns false.
+     */
     public static boolean move(String oldPath, String newPath) {
-        if (!new File(oldPath).exists() || newPath.isEmpty()) return false;
-        createDirectory(new File(newPath).getParent());
+        if (oldPath == null || oldPath.isEmpty() || newPath == null || newPath.isEmpty())
+            return false;
+
         File src = new File(oldPath);
         File dst = new File(newPath);
-        if (dst.getParentFile() == null || !dst.getParentFile().exists()) return false;
-        Log.d(TAG, "move: " + oldPath + " to " + newPath);
-        if (!src.renameTo(dst)) {
-            try {
-                Log.d(TAG, "move: Moving with copy and delete.");
-                copy(new File(oldPath), new File(newPath));
-                return delete(new File(oldPath));
-            } catch (Exception e) {
-                Log.e(TAG, "move: ", e);
+        if (!src.exists()) return false;
+
+        try {
+            String srcCanonical = src.getCanonicalPath();
+            String dstCanonical = dst.getCanonicalPath();
+            if (srcCanonical.equals(dstCanonical)) {
+                Log.w(TAG, "move: source and destination are the same: " + oldPath);
+                return false;
             }
+            if (src.isDirectory() && dstCanonical.startsWith(srcCanonical + File.separator)) {
+                Log.w(TAG, "move: cannot move a folder into itself: " + oldPath);
+                return false;
+            }
+        } catch (IOException e) {
+            Log.e(TAG, "move: ", e);
+            return false;
+        }
+
+        if (dst.exists()) {
+            Log.w(TAG, "move: destination already exists, aborting: " + newPath);
+            return false;
+        }
+
+        File parent = dst.getParentFile();
+        if (parent == null) return false;
+        if (!parent.exists() && !parent.mkdirs()) return false;
+        if (!parent.isDirectory()) return false;
+
+        Log.d(TAG, "move: " + oldPath + " to " + newPath);
+        if (src.renameTo(dst)) {
+            return dst.exists() && !src.exists();
+        }
+
+        try {
+            Log.d(TAG, "move: Moving with copy and delete.");
+            copy(src, dst);
+            if (!verifyCopy(src, dst)) {
+                Log.e(TAG, "move: copy verification failed, keeping source: " + oldPath);
+                delete(dst);
+                return false;
+            }
+            if (!delete(src)) {
+                // The verified copy stays: deleting it after a partial source delete
+                // could lose data, so report the failure with both copies present.
+                Log.e(TAG, "move: copied but could not delete source: " + oldPath);
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "move: ", e);
+            // copy() refuses an existing destination, so anything at dst is the partial
+            // result of this attempt and is safe to remove.
+            if (dst.exists()) delete(dst);
+            return false;
+        }
+    }
+
+    /**
+     * Copies a file or folder to a destination that must not exist yet (audit 12):
+     * merging into an existing tree or replacing a file is refused with an IOException
+     * instead of silently overwriting it. Callers that need a safe replace of a single
+     * file should use {@link #copyFile(String, String, String)}.
+     */
+    public static void copy(File src, File dst) throws IOException {
+        if (src == null || dst == null) throw new IOException("copy: missing argument");
+        if (!src.exists()) throw new IOException("copy: source does not exist: " + src.getAbsolutePath());
+        if (dst.exists())
+            throw new IOException("copy: destination already exists: " + dst.getAbsolutePath());
+
+        String srcCanonical = src.getCanonicalPath();
+        String dstCanonical = dst.getCanonicalPath();
+        if (srcCanonical.equals(dstCanonical))
+            throw new IOException("copy: source and destination are the same: " + srcCanonical);
+        if (src.isDirectory() && dstCanonical.startsWith(srcCanonical + File.separator))
+            throw new IOException("copy: cannot copy a folder into itself: " + srcCanonical);
+        if (isSymlink(src))
+            throw new IOException("copy: refusing to follow a symbolic link: " + srcCanonical);
+
+        if (src.isDirectory()) {
+            if (!dst.mkdirs() && !dst.isDirectory())
+                throw new IOException("copy: cannot create folder: " + dst.getAbsolutePath());
+            File[] files = src.listFiles();
+            if (files == null)
+                throw new IOException("copy: cannot list folder: " + src.getAbsolutePath());
+            for (File f : files) {
+                copy(f, new File(dst, f.getName()));
+            }
+        } else {
+            File parent = dst.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs())
+                throw new IOException("copy: cannot create folder: " + parent.getAbsolutePath());
+
+            long copied = 0;
+            try (FileInputStream inStream = new FileInputStream(src);
+                 FileOutputStream outStream = new FileOutputStream(dst)) {
+                byte[] buffer = new byte[128 * 1024];
+                int length;
+                while ((length = inStream.read(buffer)) > 0) {
+                    outStream.write(buffer, 0, length);
+                    copied += length;
+                }
+                outStream.flush();
+            }
+            if (copied != src.length() || dst.length() != src.length())
+                throw new IOException("copy: size mismatch for " + src.getAbsolutePath());
+        }
+    }
+
+    /** True when dst holds the same tree (names and file sizes) as src. */
+    private static boolean verifyCopy(File src, File dst) {
+        if (!src.exists() || !dst.exists()) return false;
+        if (src.isDirectory() != dst.isDirectory()) return false;
+        if (!src.isDirectory()) return src.length() == dst.length();
+
+        File[] srcFiles = src.listFiles();
+        File[] dstFiles = dst.listFiles();
+        if (srcFiles == null || dstFiles == null) return false;
+        if (srcFiles.length != dstFiles.length) return false;
+        for (File srcFile : srcFiles) {
+            if (!verifyCopy(srcFile, new File(dst, srcFile.getName()))) return false;
         }
         return true;
     }
 
-    public static void copy(File src, File dst) throws IOException {
-        if (!src.exists()) return;
-        if (src.isDirectory()) {
-            if (!dst.exists()) dst.mkdirs();
-            File[] files = src.listFiles();
-            if (files != null) {
-                for (File f : files) {
-                    copy(f, new File(dst, f.getName()));
-                }
-            }
-        } else {
-            if (dst.getParentFile() != null && !dst.getParentFile().exists()) {
-                createDirectory(dst.getParent());
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            } else {
-                FileInputStream inStream = new FileInputStream(src);
-                FileOutputStream outStream = new FileOutputStream(dst);
-
-                byte[] buffer = new byte[8192];
-                int length;
-                while ((length = inStream.read(buffer))
-                        > 0) {
-                    outStream.write(buffer, 0, length);
-                }
-
-                inStream.close();
-                outStream.close();
-            }
+    private static boolean isSymlink(File file) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return Files.isSymbolicLink(file.toPath());
+        }
+        try {
+            File parent = file.getAbsoluteFile().getParentFile();
+            if (parent == null) return false;
+            String expected = new File(parent.getCanonicalPath(), file.getName()).getPath();
+            return !expected.equals(file.getCanonicalPath());
+        } catch (IOException e) {
+            return false;
         }
     }
 
     public static boolean copyFile(String filePath, String destFolderPath) {
-        File file = new File(filePath);
-
-        if (!file.exists()) return false;
-
-        try {
-            copy(file, new File(destFolderPath, file.getName()));
-            return true;
-        } catch (Exception ignored) {
-
-        }
-
-        return false;
+        if (filePath == null) return false;
+        return copyFile(filePath, destFolderPath, new File(filePath).getName());
     }
 
+    /**
+     * Copies one file into a folder. Unlike {@link #copy(File, File)} an existing file
+     * with the same name is replaced, but only after the new content has been fully
+     * written and verified next to it; the old file is kept as a backup until the swap
+     * succeeds, so a failed copy never leaves a truncated destination (audit 12).
+     */
     public static boolean copyFile(String filePath, String destFolderPath, String newName) {
+        if (filePath == null || destFolderPath == null || destFolderPath.isEmpty()
+                || newName == null || newName.isEmpty()
+                || newName.contains("/") || newName.contains("\\")
+                || ".".equals(newName) || "..".equals(newName)) return false;
+
         File file = new File(filePath);
+        if (!file.exists() || file.isDirectory()) return false;
 
-        if (!file.exists()) return false;
+        File destFolder = new File(destFolderPath);
+        if (destFolder.exists() && !destFolder.isDirectory()) return false;
+        if (!createDirectory(destFolderPath)) return false;
 
+        File dst = new File(destFolder, newName);
         try {
-            copy(file, new File(destFolderPath, newName));
-            return true;
-        } catch (Exception ignored) {
-
+            if (file.getCanonicalPath().equals(dst.getCanonicalPath())) return false;
+        } catch (IOException e) {
+            Log.e(TAG, "copyFile: ", e);
+            return false;
         }
+        if (dst.exists() && dst.isDirectory()) return false;
 
-        return false;
+        File temp = new File(destFolder, "." + newName + ".neovm-tmp-" + UUID.randomUUID());
+        File backup = null;
+        try {
+            copy(file, temp);
+            if (!verifyCopy(file, temp)) {
+                delete(temp);
+                return false;
+            }
+
+            if (dst.exists()) {
+                backup = new File(destFolder, "." + newName + ".neovm-bak-" + UUID.randomUUID());
+                if (!dst.renameTo(backup)) {
+                    delete(temp);
+                    return false;
+                }
+            }
+
+            if (!temp.renameTo(dst)) {
+                delete(temp);
+                if (backup != null && backup.exists() && !dst.exists()) backup.renameTo(dst);
+                return false;
+            }
+
+            if (backup != null) delete(backup);
+            return dst.exists() && dst.length() == file.length();
+        } catch (Exception e) {
+            Log.e(TAG, "copyFile: ", e);
+            if (temp.exists()) delete(temp);
+            if (backup != null && backup.exists() && !dst.exists()) backup.renameTo(dst);
+            return false;
+        }
     }
 
     public static boolean delete(String path) {
@@ -794,17 +960,64 @@ public class FileUtils {
         return true;
     }
 
+    /**
+     * Lists the direct children of a folder (one level). Every existing caller relies on
+     * that: VM folders, pending-file folders and the export file list are all flat, and a
+     * recursive listing would hand them nested paths they would move or compress twice.
+     * Use {@link #getAListOfAllFilesAndFoldersInADirectoryRecursive(String, ArrayList)}
+     * when the whole tree is really wanted.
+     *
+     * The list is cleared on entry (audit 14): an empty or missing folder used to leave
+     * the previous result in place, and callers then deleted or moved those stale paths.
+     */
     public static void getAListOfAllFilesAndFoldersInADirectory(String path, ArrayList<String> list) {
-        File dir = new File(path);
-        if (!dir.exists() || dir.isFile()) return;
-
-        File[] listFiles = dir.listFiles();
-        if (listFiles == null || listFiles.length <= 0) return;
-
         if (list == null) return;
         list.clear();
+        if (path == null) return;
+
+        File dir = new File(path);
+        if (!dir.isDirectory()) return;
+
+        File[] listFiles = dir.listFiles();
+        if (listFiles == null) return;
+
         for (File file : listFiles) {
             list.add(file.getAbsolutePath());
+        }
+    }
+
+    /**
+     * Recursive variant of {@link #getAListOfAllFilesAndFoldersInADirectory}: every file
+     * and folder below {@code path}, depth-first. Symlinked folders are listed but not
+     * followed, and each real folder is visited once, so a link cycle cannot loop.
+     */
+    public static void getAListOfAllFilesAndFoldersInADirectoryRecursive(String path, ArrayList<String> list) {
+        if (list == null) return;
+        list.clear();
+        if (path == null) return;
+
+        File root = new File(path);
+        if (!root.isDirectory()) return;
+
+        Set<String> visitedDirs = new HashSet<>();
+        ArrayList<File> stack = new ArrayList<>();
+        stack.add(root);
+
+        while (!stack.isEmpty()) {
+            File dir = stack.remove(stack.size() - 1);
+            try {
+                if (!visitedDirs.add(dir.getCanonicalPath())) continue;
+            } catch (IOException e) {
+                continue;
+            }
+
+            File[] children = dir.listFiles();
+            if (children == null) continue;
+
+            for (File child : children) {
+                list.add(child.getAbsolutePath());
+                if (child.isDirectory() && !isSymlink(child)) stack.add(child);
+            }
         }
     }
 

@@ -308,11 +308,31 @@ public class VMManager {
     }
 
     public static boolean hideVM(String vmId) {
-        return FileUtils.rename(VmFileManager.getPath(vmId), "_" + vmId);
+        if (vmId == null || vmId.isEmpty() || vmId.startsWith("_")
+                || vmId.contains("/") || vmId.contains("\\")
+                || ".".equals(vmId) || "..".equals(vmId)) return false;
+        // quickGetPath, not getPath: getPath creates the folder, so hiding a missing VM
+        // used to "succeed" by renaming a brand new empty folder.
+        File source = new File(VmFileManager.quickGetPath(vmId));
+        File target = new File(VmFileManager.quickGetPathHide(vmId));
+        if (!source.isDirectory() || target.exists()) return false;
+        return FileUtils.rename(source.getAbsolutePath(), "_" + vmId);
     }
 
     public static boolean unHideVM(String vmPath) {
-        return FileUtils.rename(vmPath, new File(vmPath).getName().replace("_", ""));
+        if (vmPath == null || vmPath.isEmpty()) return false;
+        File source = new File(vmPath);
+        String hiddenName = source.getName();
+        if (!source.isDirectory() || !hiddenName.startsWith("_")) return false;
+        // Strip exactly the one leading underscore that hideVM added; removing every
+        // underscore renamed the VM to a different id than its config carries.
+        String restoredName = hiddenName.substring(1);
+        if (restoredName.isEmpty() || ".".equals(restoredName) || "..".equals(restoredName))
+            return false;
+        File parent = source.getParentFile();
+        if (parent == null) return false;
+        if (new File(parent, restoredName).exists()) return false;
+        return FileUtils.rename(vmPath, restoredName);
     }
 
 
@@ -399,61 +419,97 @@ public class VMManager {
     }
 
     public static boolean deleteVm(Context context, int position, boolean isKeepFiles) {
-        if (!JSONUtils.isValidVmList()) return false;
-        String vmList = FileUtils.readFromFile(context, new File(AppConfig.maindirpath + "roms-data.json"));
-        JsonArray arr = JsonParser.parseString(vmList).getAsJsonArray();
-        if (position < 0 || position > arr.size() - 1) return false;
-        JsonObject obj = arr.get(position).getAsJsonObject();
-        String vmId = (obj != null && obj.has("vmID")) ? obj.get("vmID").getAsString() : null;
-        arr.remove(position);
+        if (context == null || !JSONUtils.isValidVmList()) return false;
+        isKeptSomeFiles = false;
 
-        vmList = new Gson().toJson(arr);
+        String vmList;
+        String vmId;
+        try {
+            vmList = FileUtils.readFromFile(context, new File(AppConfig.maindirpath + "roms-data.json"));
+            JsonArray arr = JsonParser.parseString(vmList).getAsJsonArray();
+            if (position < 0 || position > arr.size() - 1) return false;
+            JsonObject obj = arr.get(position).getAsJsonObject();
+            vmId = (obj != null && obj.has("vmID") && !obj.get("vmID").isJsonNull())
+                    ? obj.get("vmID").getAsString() : null;
+            arr.remove(position);
+            vmList = new Gson().toJson(arr);
+        } catch (Exception e) {
+            Log.e(TAG, "deleteVm: unreadable VM list", e);
+            return false;
+        }
 
         if (vmId == null || vmId.isEmpty()) return false;
 
+        // Audit 15: only the VM being deleted is shut down, and only when it is actually
+        // running. QmpSender/QmpClient address the socket through the global
+        // Config.vmID, so it is pointed at the target for the shutdown and always
+        // restored in finally. Deletion waits for the process to really exit; on
+        // timeout nothing is deleted and the list entry stays.
         String oldVmId = Config.vmID;
-        Config.vmID = vmId;
-
-        QmpSender.shutdown();
-
+        boolean configChanged = false;
         try {
-            Thread.sleep(500);
-        } catch (InterruptedException ignored) {
+            if (isVMRunning(context, vmId)) {
+                Config.vmID = vmId;
+                configChanged = true;
+                QmpSender.shutdown();
 
-        }
-
-        boolean isCompleted;
-        if (isKeepFiles) {
-            isCompleted = hideVM(vmId);
-            if (isCompleted && isVmFilesInUse(vmId, vmList)) {
-                vmList = VmFileManager.replaceToHide(vmId, vmList);
+                long deadline = System.currentTimeMillis() + 15_000;
+                while (isVMRunning(context, vmId)) {
+                    if (System.currentTimeMillis() >= deadline) {
+                        Log.e(TAG, "deleteVm: " + vmId + " did not stop in time, "
+                                + "aborting the deletion");
+                        return false;
+                    }
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        Log.e(TAG, "deleteVm: interrupted while waiting for " + vmId);
+                        return false;
+                    }
+                }
             }
-        } else {
-            if (isVmFilesInUse(vmId, vmList)) {
-                isKeptSomeFiles = true;
+
+            boolean isCompleted;
+            if (isKeepFiles) {
                 isCompleted = hideVM(vmId);
-                if (isCompleted)
+                if (isCompleted && isVmFilesInUse(vmId, vmList)) {
                     vmList = VmFileManager.replaceToHide(vmId, vmList);
+                }
             } else {
-                isCompleted = VmFileManager.delete(context, vmId);
+                if (isVmFilesInUse(vmId, vmList)) {
+                    isKeptSomeFiles = true;
+                    isCompleted = hideVM(vmId);
+                    if (isCompleted)
+                        vmList = VmFileManager.replaceToHide(vmId, vmList);
+                } else {
+                    isCompleted = VmFileManager.delete(context, vmId);
+                }
             }
+
+            if (!isCompleted) return false;
+            return FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", vmList);
+        } finally {
+            if (configChanged) Config.vmID = oldVmId;
         }
-
-        if (isCompleted) FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", vmList);
-
-        Config.vmID = oldVmId;
-
-        return isCompleted;
     }
 
     public static boolean deleteVmInList(Context context, int position) {
-        if (!JSONUtils.isValidVmList()) return false;
-        String vmList = FileUtils.readFromFile(context, new File(AppConfig.maindirpath + "roms-data.json"));
-        JsonArray arr = JsonParser.parseString(vmList).getAsJsonArray();
-        if (position < 0 || position > arr.size() - 1) return false;
-        arr.remove(position);
+        if (context == null || !JSONUtils.isValidVmList()) return false;
+        try {
+            String vmList = FileUtils.readFromFile(context, new File(AppConfig.maindirpath + "roms-data.json"));
+            JsonArray arr = JsonParser.parseString(vmList).getAsJsonArray();
+            if (position < 0 || position > arr.size() - 1) return false;
+            arr.remove(position);
 
-        return FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", vmList);
+            // Audit 49: save the list with the entry removed, not the original text,
+            // otherwise the VM reappears on the next start.
+            return FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json",
+                    new Gson().toJson(arr));
+        } catch (Exception e) {
+            Log.e(TAG, "deleteVmInList: unreadable VM list", e);
+            return false;
+        }
     }
 
     public static int restoreAll() {
@@ -466,10 +522,11 @@ public class VMManager {
             if (isVMHidden(f.getAbsolutePath()) && isFileExists(f.getAbsolutePath() + "/rom-data.json")) {
                 String vmConfig = FileUtils.readAFile(f.getAbsolutePath() + "/rom-data.json");
                 if (JSONUtils.isValidFromString(vmConfig)) {
-                    if (isVMHidden(f.getAbsolutePath()))
-                        unHideVM(f.getAbsolutePath());
+                    // Only list the VM again when its folder really came back under the
+                    // original name (one leading underscore stripped, nothing more).
+                    if (!unHideVM(f.getAbsolutePath())) continue;
                     arr.add(JsonParser.parseString(vmConfig));
-                    restoredVms.add(f.getName().replaceAll("_", ""));
+                    restoredVms.add(f.getName().substring(1));
                 }
             }
         }
@@ -803,7 +860,13 @@ public class VMManager {
                 if (_needfix) {
                     DialogUtils.twoDialog(_context, _context.getString(R.string.problem_has_been_detected), _context.getString(R.string.need_fix_json_before_create), _context.getString(R.string.continuetext), _context.getString(R.string.cancel), true, R.drawable.build_24px, true,
                             () -> {
-                                FileUtils.move(AppConfig.maindirpath + "roms-data.json", AppConfig.maindirpath + "roms-data.old.json");
+                                // move() aborts when the backup name is taken, so fall
+                                // back to a timestamped backup instead of losing the
+                                // broken list file to the overwrite below.
+                                if (!FileUtils.move(AppConfig.maindirpath + "roms-data.json", AppConfig.maindirpath + "roms-data.old.json")) {
+                                    FileUtils.move(AppConfig.maindirpath + "roms-data.json",
+                                            AppConfig.maindirpath + "roms-data.old." + System.currentTimeMillis() + ".json");
+                                }
                                 FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", "[]");
                                 startFixRomsDataJson();
                                 fixRomsDataJsonResult(_context);
@@ -911,8 +974,9 @@ public class VMManager {
     }
 
     public static boolean isVMRunning(Context context, String vmID) {
+        if (context == null || vmID == null || vmID.isEmpty()) return false;
         String result = new Terminal2(context).executeOnThisThread("ps -e");
-        if (result.contains(" -qmp unix:" + Config.getLocalQMPSocketPath(vmID))) {
+        if (result != null && result.contains(" -qmp unix:" + Config.getLocalQMPSocketPath(vmID))) {
             Log.d("VMManager.isThisVMRunning", "Yes.\n\n" + result);
             return true;
         } else {
@@ -922,6 +986,7 @@ public class VMManager {
     }
 
     public static boolean isVMRunning(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return false;
         File qmpSocket = new File(Config.getLocalQMPSocketPath(vmID));
         boolean exists = qmpSocket.exists();
         Log.d("VMManager.isThisVMRunning", exists ? "Yes" : "No");
@@ -989,7 +1054,12 @@ public class VMManager {
     }
 
     public static String startMigrate() {
-        return sendQMPCommand("migrate \\\"exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID) + "\\\"");
+        return startMigrate(Config.vmID);
+    }
+
+    public static String startMigrate(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return "";
+        return sendQMPCommand("migrate \\\"exec:cat > " + VmFileManager.getSnapshotBin(vmID) + "\\\"");
     }
 
     public static Boolean[] getMigrateStatus() {
@@ -1002,30 +1072,63 @@ public class VMManager {
     }
 
     public static String loadMigrate() {
-        return sendQMPCommand("migrate_incoming \\\"exec:cat " + VmFileManager.getSnapshotBin(Config.vmID) + "\\\"");
+        return loadMigrate(Config.vmID);
+    }
+
+    /**
+     * Audit 41: the migration helpers take the VM id explicitly so every caller checks,
+     * loads and deletes the snapshot of the same VM instead of whichever id the global
+     * Config.vmID happens to hold. The no-argument forms remain for existing callers
+     * and delegate with Config.vmID.
+     */
+    public static String loadMigrate(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return "";
+        return sendQMPCommand("migrate_incoming \\\"exec:cat " + VmFileManager.getSnapshotBin(vmID) + "\\\"");
     }
 
     public static boolean isNeedLoadMigrate() {
-        return isFileExists(VmFileManager.getSnapshotBin(Config.vmID));
+        return isNeedLoadMigrate(Config.vmID);
+    }
+
+    public static boolean isNeedLoadMigrate(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return false;
+        return isFileExists(VmFileManager.getSnapshotBin(vmID));
     }
 
     public static boolean deleteMigrate() {
+        return deleteMigrate(Config.vmID);
+    }
+
+    public static boolean deleteMigrate(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return false;
         // The compiled ACPI tables live in the VM's temp folder, not in its own folder, so the old
         // paths deleted nothing and left the stale files behind.
         Context context = VectrasApp.getContext();
         if (context != null) {
-            FileUtils.delete(VmFileManager.getCompiledBatteryAcpi(context, Config.vmID));
-            FileUtils.delete(VmFileManager.getCompiledWifiCardAcpi(context, Config.vmID));
+            FileUtils.delete(VmFileManager.getCompiledBatteryAcpi(context, vmID));
+            FileUtils.delete(VmFileManager.getCompiledWifiCardAcpi(context, vmID));
         }
-        return FileUtils.delete(new File(VmFileManager.getSnapshotBin(Config.vmID)));
+        return FileUtils.delete(new File(VmFileManager.getSnapshotBin(vmID)));
     }
 
     public static boolean hideMigrateFile() {
-        return FileUtils.move(AppConfig.vmFolder + Config.vmID + "/snapshot.bin", AppConfig.vmFolder + Config.vmID + "/snapshot.bin.bak");
+        return hideMigrateFile(Config.vmID);
+    }
+
+    public static boolean hideMigrateFile(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return false;
+        return FileUtils.move(AppConfig.vmFolder + vmID + "/snapshot.bin",
+                AppConfig.vmFolder + vmID + "/snapshot.bin.bak");
     }
 
     public static boolean restoreMigrateFile() {
-        return FileUtils.move(AppConfig.vmFolder + Config.vmID + "/snapshot.bin.bak", AppConfig.vmFolder + Config.vmID + "/snapshot.bin");
+        return restoreMigrateFile(Config.vmID);
+    }
+
+    public static boolean restoreMigrateFile(String vmID) {
+        if (vmID == null || vmID.isEmpty()) return false;
+        return FileUtils.move(AppConfig.vmFolder + vmID + "/snapshot.bin.bak",
+                AppConfig.vmFolder + vmID + "/snapshot.bin");
     }
 
     public static void showPauseDialog(Activity _activity, String vmId) {
