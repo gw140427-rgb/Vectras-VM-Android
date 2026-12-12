@@ -75,7 +75,10 @@ public class UpdaterActivity extends AppCompatActivity {
 
     private void initialize() {
         binding.bnUpdate.setOnClickListener(v -> {
-            if (downloadUrl.isEmpty()) {
+            // Only ever open a NeoVM release download. An upstream Vectras
+            // APK link must never replace this fork, whatever the update
+            // metadata says.
+            if (downloadUrl.isEmpty() || !isNeoVmDownloadUrl(downloadUrl)) {
                 finish();
             } else {
                 startActivity(new Intent(ACTION_VIEW, Uri.parse(downloadUrl)));
@@ -103,7 +106,27 @@ public class UpdaterActivity extends AppCompatActivity {
         check();
     }
 
+    private static boolean isNeoVmDownloadUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        String path = uri.getPath();
+        return "https".equalsIgnoreCase(uri.getScheme())
+                && "github.com".equalsIgnoreCase(uri.getHost())
+                && path != null
+                && path.startsWith("/gw140427-rgb/Vectras-VM-Android/");
+    }
+
     private void check() {
+        // NeoVM has no update channel of its own yet and must not follow the
+        // upstream Vectras feed (AppConfig.updateJson is blank). Treat that
+        // as "up to date" instead of fetching upstream metadata.
+        if (AppConfig.updateJson == null || AppConfig.updateJson.trim().isEmpty()) {
+            whenUpToDate();
+            return;
+        }
+
         int versionCode = PackageUtils.getThisVersionCode(getApplicationContext());
         String versionName = PackageUtils.getThisVersionName(getApplicationContext());
 
@@ -141,7 +164,7 @@ public class UpdaterActivity extends AppCompatActivity {
                             binding.mcvWhatsnew.setVisibility(View.VISIBLE);
                             binding.tvWhatsnewcontent.setMovementMethod(LinkMovementMethod.getInstance());
                             binding.tvWhatsnewcontent.setText(Html.fromHtml(whatsnew + "<br><br>Update size:<br>" + size));
-                            downloadUrl = url;
+                            downloadUrl = isNeoVmDownloadUrl(url) ? url : "";
                         } else {
                             whenUpToDate();
                         }

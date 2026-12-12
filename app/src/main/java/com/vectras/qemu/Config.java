@@ -99,7 +99,7 @@ public class Config {
 
 
     public static final String getCacheDir(){
-        return cacheDir.toString();
+        return cacheDir == null ? "" : cacheDir;
     }
     public static final String getBasefileDir() {
         return AppConfig.basefiledir;
@@ -109,7 +109,16 @@ public class Config {
     public static String getMachineDir(){
         return getBasefileDir() + machineFolder;
     }
-    public static String logFilePath = cacheDir + "/vectras/vectras-log.txt";
+    // Computed on every call: cacheDir is only populated after app startup
+    // (VectrasApp), so a field initialized at class-load time would forever
+    // hold "null/vectras/vectras-log.txt". Returns null until cacheDir is set.
+    public static String getLogFilePath() {
+        String dir = cacheDir;
+        if (dir == null || dir.isEmpty()) {
+            return null;
+        }
+        return dir + "/vectras/vectras-log.txt";
+    }
 
 
     public static final String defaultDNSServer = "8.8.8.8";

@@ -56,17 +56,26 @@ public class VNCSettingsActivity extends AppCompatActivity {
         binding.swLossless.setOnCheckedChangeListener((buttonView, isChecked) -> MainSettingsManager.setVncLosslessQuality(this, isChecked));
         binding.lnForceLossless.setOnClickListener(v -> binding.swLossless.toggle());
 
-        binding.sbvRefreshRate.setOnClickListener(v -> ItemSettingsSelector.vncRefreshRate(this, MainSettingsManager.getVncRefreshRate(this), ((position, name, value) -> {
-            MainSettingsManager.setVncRefreshRate(this, position);
-            binding.sbvRefreshRate.setSubtitle(name);
-        })));
+        binding.sbvRefreshRate.setOnClickListener(v -> ItemSettingsSelector.vncRefreshRate(this,
+                ItemSettingsSelector.getVncRefreshRatePosition(this, MainSettingsManager.getVncRefreshRateHz(this)),
+                ((position, name, value) -> {
+                    // Store the Hz value itself, not the picker position, so
+                    // the setting stays correct on devices with a different
+                    // maximum refresh rate.
+                    try {
+                        MainSettingsManager.setVncRefreshRateHz(this, Integer.parseInt(value.trim()));
+                    } catch (NumberFormatException e) {
+                        MainSettingsManager.setVncRefreshRate(this, position);
+                    }
+                    binding.sbvRefreshRate.setSubtitle(name);
+                })));
 
         binding.swExternal.setOnCheckedChangeListener((buttonView, isChecked) -> MainSettingsManager.setVncExternal(this, isChecked));
         binding.lnExternal.setOnClickListener( v -> startActivity(new Intent(this, ExternalVNCSettingsActivity.class)));
 
         binding.swForcerefesh.setChecked(MainSettingsManager.getForceRefeshVNCDisplay(this));
         binding.swLossless.setChecked(MainSettingsManager.getVncLosslessQuality(this));
-        binding.sbvRefreshRate.setSubtitle(ItemSettingsSelector.getVncRefreshRateValue(MainSettingsManager.getVncRefreshRate(this)));
+        binding.sbvRefreshRate.setSubtitle(String.valueOf(ItemSettingsSelector.clampVncRefreshRateHz(this, MainSettingsManager.getVncRefreshRateHz(this))));
         binding.swExternal.setChecked(MainSettingsManager.getVncExternal(this));
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

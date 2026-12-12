@@ -32,12 +32,38 @@ public class ExternalVNCSettingsActivity extends AppCompatActivity {
         initialize();
     }
 
+    // Display N maps to TCP port 5900 + N, so N must keep the port in range.
+    private static final int MAX_DISPLAY_NUMBER = 65535 - 5900;
+
+    private static Integer parseValidDisplayNumber(String display) {
+        if (display == null) {
+            return null;
+        }
+        try {
+            int displayNumber = Integer.parseInt(display.trim());
+            if (displayNumber < 0 || displayNumber > MAX_DISPLAY_NUMBER) {
+                return null;
+            }
+            return displayNumber;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     @Override
     public void onStop() {
         super.onStop();
         MainSettingsManager.setVncExternal(this, binding.swEnabled.isChecked());
-        MainSettingsManager.setVncExternalDisplay(this, Objects.requireNonNull(binding.etDisplay.getText()).toString());
-        MainSettingsManager.setVncExternalPassword(this, Objects.requireNonNull(binding.etPassword.getText()).toString());
+        // Only persist a display number that parses and is in range; an
+        // invalid entry keeps the previously stored value instead of
+        // silently saving a port QEMU cannot open.
+        CharSequence displayText = binding.etDisplay.getText();
+        Integer displayNumber = parseValidDisplayNumber(displayText == null ? null : displayText.toString());
+        if (displayNumber != null) {
+            MainSettingsManager.setVncExternalDisplay(this, String.valueOf(displayNumber));
+        }
+        CharSequence passwordText = binding.etPassword.getText();
+        MainSettingsManager.setVncExternalPassword(this, passwordText == null ? "" : passwordText.toString());
     }
 
     private void initialize() {
@@ -115,15 +141,15 @@ public class ExternalVNCSettingsActivity extends AppCompatActivity {
             return;
         }
 
-        int result = displayNumber + 5900;
-
-        if (result > 65535 || displayNumber < 0) {
+        // Check the range before adding: a huge display number would
+        // overflow int when 5900 is added and wrap past the port check.
+        if (displayNumber < 0 || displayNumber > MAX_DISPLAY_NUMBER) {
             binding.tilDisplay.setError(getString(R.string.need_to_set_smaller_screen_number));
             if (binding.cvCopyport.getVisibility() == View.VISIBLE)
                 binding.cvCopyport.setVisibility(View.GONE);
         } else {
             binding.tilDisplay.setError(null);
-            binding.tvPort.setText(String.valueOf(result));
+            binding.tvPort.setText(String.valueOf(displayNumber + 5900));
             if (binding.cvCopyport.getVisibility() == View.GONE)
                 binding.cvCopyport.setVisibility(View.VISIBLE);
         }

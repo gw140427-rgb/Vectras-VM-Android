@@ -9,6 +9,7 @@ import android.view.View;
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.slider.Slider;
 import com.vectras.vm.R;
 import com.vectras.vm.databinding.ActivityEqualizerBinding;
 import com.vectras.vm.sound.AudioSettingsData;
@@ -22,23 +23,31 @@ public class EqualizerActivity extends AppCompatActivity {
     ActivityEqualizerBinding binding;
     AudioSettingsData audioSettingsData;
     float[] lastValues = new float[5];
+    // Number of equalizer bands this device actually has. Sliders above this
+    // count are hidden and must not be read, written, undone or reset: their
+    // value range was never configured for this device.
+    private int bandCount = 0;
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.undo) {
-            binding.sliderUpperTreble.setValue(lastValues[0]);
-            binding.sliderTreble.setValue(lastValues[1]);
-            binding.sliderMid.setValue(lastValues[2]);
-            binding.sliderBass.setValue(lastValues[3]);
-            binding.sliderLowBass.setValue(lastValues[4]);
+            if (bandCount >= 2) {
+                setSliderValueClamped(binding.sliderUpperTreble, lastValues[0]);
+                setSliderValueClamped(binding.sliderTreble, lastValues[1]);
+                if (bandCount > 2) setSliderValueClamped(binding.sliderMid, lastValues[2]);
+                if (bandCount > 3) setSliderValueClamped(binding.sliderBass, lastValues[3]);
+                if (bandCount > 4) setSliderValueClamped(binding.sliderLowBass, lastValues[4]);
+            }
             return true;
         } else if (id == R.id.reset) {
-            binding.sliderUpperTreble.setValue(0);
-            binding.sliderTreble.setValue(0);
-            binding.sliderMid.setValue(0);
-            binding.sliderBass.setValue(0);
-            binding.sliderLowBass.setValue(0);
+            if (bandCount >= 2) {
+                setSliderValueClamped(binding.sliderUpperTreble, 0);
+                setSliderValueClamped(binding.sliderTreble, 0);
+                if (bandCount > 2) setSliderValueClamped(binding.sliderMid, 0);
+                if (bandCount > 3) setSliderValueClamped(binding.sliderBass, 0);
+                if (bandCount > 4) setSliderValueClamped(binding.sliderLowBass, 0);
+            }
             return true;
         } else {
             return super.onOptionsItemSelected(item);
@@ -67,13 +76,15 @@ public class EqualizerActivity extends AppCompatActivity {
     public void onPause() {
         super.onPause();
 
-        if (audioSettingsData != null) {
+        if (audioSettingsData != null && bandCount >= 2) {
             audioSettingsData.setEqualizerEnabled(binding.swEnabled.isChecked());
             audioSettingsData.setUpperTreble(binding.sliderUpperTreble.getValue());
             audioSettingsData.setTreble(binding.sliderTreble.getValue());
-            audioSettingsData.setMid(binding.sliderMid.getValue());
-            audioSettingsData.setBass(binding.sliderBass.getValue());
-            audioSettingsData.setLowBass(binding.sliderLowBass.getValue());
+            // Hidden sliders still hold their layout default; saving them
+            // would overwrite values stored on a device with more bands.
+            if (bandCount > 2) audioSettingsData.setMid(binding.sliderMid.getValue());
+            if (bandCount > 3) audioSettingsData.setBass(binding.sliderBass.getValue());
+            if (bandCount > 4) audioSettingsData.setLowBass(binding.sliderLowBass.getValue());
         }
     }
 
@@ -87,6 +98,8 @@ public class EqualizerActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             bands = 0;
         }
+
+        bandCount = bands;
 
         if (bands < 2) {
             binding.lnUnsupport.setVisibility(View.VISIBLE);
@@ -109,12 +122,18 @@ public class EqualizerActivity extends AppCompatActivity {
         // 1dB = 100mB
         int minBandLevelRange = soundEffect.getMinBandLevelRange() / 100;
         int maxBandLevelRange = soundEffect.getMaxBandLevelRange() / 100;
+        if (maxBandLevelRange <= minBandLevelRange) {
+            // Slider requires valueFrom < valueTo; fall back to a sane range
+            // if the device reports a degenerate one.
+            minBandLevelRange = -15;
+            maxBandLevelRange = 15;
+        }
 
         if (bands > 4) {
             binding.sliderLowBass.setValueFrom(minBandLevelRange);
             binding.sliderLowBass.setValueTo(maxBandLevelRange);
 
-            binding.sliderLowBass.setValue(audioSettingsData.getLowBass());
+            setSliderValueClamped(binding.sliderLowBass, audioSettingsData.getLowBass());
 
             binding.tvLowBassValue.setText(getFormattedValue(binding.sliderLowBass.getValue()));
 
@@ -131,7 +150,7 @@ public class EqualizerActivity extends AppCompatActivity {
             binding.sliderBass.setValueFrom(minBandLevelRange);
             binding.sliderBass.setValueTo(maxBandLevelRange);
 
-            binding.sliderBass.setValue(audioSettingsData.getBass());
+            setSliderValueClamped(binding.sliderBass, audioSettingsData.getBass());
 
             binding.tvBassValue.setText(getFormattedValue(binding.sliderBass.getValue()));
 
@@ -147,7 +166,7 @@ public class EqualizerActivity extends AppCompatActivity {
             binding.sliderMid.setValueFrom(minBandLevelRange);
             binding.sliderMid.setValueTo(maxBandLevelRange);
 
-            binding.sliderMid.setValue(audioSettingsData.getMid());
+            setSliderValueClamped(binding.sliderMid, audioSettingsData.getMid());
 
             binding.tvMidValue.setText(getFormattedValue(binding.sliderMid.getValue()));
 
@@ -165,8 +184,8 @@ public class EqualizerActivity extends AppCompatActivity {
         binding.sliderTreble.setValueTo(maxBandLevelRange);
 
 
-        binding.sliderUpperTreble.setValue(audioSettingsData.getUpperTreble());
-        binding.sliderTreble.setValue(audioSettingsData.getTreble());
+        setSliderValueClamped(binding.sliderUpperTreble, audioSettingsData.getUpperTreble());
+        setSliderValueClamped(binding.sliderTreble, audioSettingsData.getTreble());
 
 
         binding.tvUpperTrebleValue.setText(getFormattedValue(binding.sliderUpperTreble.getValue()));
@@ -183,6 +202,14 @@ public class EqualizerActivity extends AppCompatActivity {
 
 
         setEnabled(binding.swEnabled.isChecked());
+    }
+
+    // Stored values can come from another device with a wider band range;
+    // Slider.setValue() throws when the value is outside [valueFrom, valueTo].
+    private void setSliderValueClamped(Slider slider, float value) {
+        float clamped = Float.isNaN(value) ? 0f : value;
+        clamped = Math.max(slider.getValueFrom(), Math.min(slider.getValueTo(), clamped));
+        slider.setValue(clamped);
     }
 
     private void setEnabled(boolean isEnabled) {

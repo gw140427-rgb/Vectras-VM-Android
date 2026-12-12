@@ -299,9 +299,18 @@ public class MainActivity extends AppCompatActivity {
         }
 
         Config.ui = MainSettingsManager.getVmUi(this);
+        // The saved value is a VNC display number (port = 5900 + display), and the settings
+        // screen can store an out-of-range one, so validate it before QEMU sees it. Fall back
+        // to display 1, the same default MainSettingsManager returns when nothing is saved.
+        String vncDisplay = MainSettingsManager.getVncExternalDisplay(this);
         try {
-            Config.defaultVNCPort = Integer.parseInt(MainSettingsManager.getVncExternalDisplay(this).trim());
+            int displayNumber = Integer.parseInt(vncDisplay == null ? "" : vncDisplay.trim());
+            if (displayNumber < 0 || displayNumber > 65535 - 5900) {
+                throw new NumberFormatException("VNC display out of range: " + displayNumber);
+            }
+            Config.defaultVNCPort = displayNumber;
         } catch (NumberFormatException e) {
+            Config.defaultVNCPort = 1;
             Log.e(TAG, "onResume: invalid VNC display number, using the default.", e);
         }
         Config.forceRefeshVNCDisplay = MainSettingsManager.getForceRefeshVNCDisplay(this);
@@ -433,6 +442,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateApp() {
+        // A blank updateJson means the update channel is disabled/blocked (the upstream feed
+        // must not offer its APK to NeoVM), so skip the check instead of requesting a bad URL.
+        if (AppConfig.updateJson == null || AppConfig.updateJson.trim().isEmpty()) {
+            Log.d(TAG, "updateApp: update channel disabled, skipping update check.");
+            return;
+        }
+
         int versionCode = PackageUtils.getThisVersionCode(getApplicationContext());
 //        String versionName = PackageUtils.getThisVersionName(getApplicationContext());
 
