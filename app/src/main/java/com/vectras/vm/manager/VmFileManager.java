@@ -75,8 +75,9 @@ public class VmFileManager {
         if (!source.exists() || source.getName().startsWith(mark)) return false;
         String parent = source.getParent();
         if (parent == null) return false;
-        File target = new File(parent, mark + source.getName());
-        if (target.exists()) return false;
+        // A mark left behind by an earlier session must not make this mark fail: a failed
+        // mark leaves the old file at the plain name, which the pending copy then cannot take.
+        File target = FileUtils.freeFileInFolder(new File(parent), mark + source.getName());
         return FileUtils.move(filePath, target.getAbsolutePath());
     }
 

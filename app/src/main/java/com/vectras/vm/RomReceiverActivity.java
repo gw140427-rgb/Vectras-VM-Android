@@ -1,6 +1,7 @@
 package com.vectras.vm;
 
 import android.Manifest;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -105,6 +106,12 @@ public class RomReceiverActivity extends AppCompatActivity {
         _intent.putExtra("romfilename", ".cvbi");
         _intent.putExtra("rompath", hasUsablePath ? filePath : "");
         _intent.putExtra("romuri", uri.toString());
+        // The creator reads the document after this activity is gone, so the read grant has to
+        // travel with the URI: with only the string extra it had no permission at all for a
+        // provider that hands out a temporary grant (the same hand-over the drop flow uses).
+        _intent.setData(uri);
+        _intent.setClipData(ClipData.newRawUri("", uri));
+        _intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(_intent);
         Log.i("ReceiveRomFileActivity", uri + " (path=" + _intent.getStringExtra("rompath") + ")");
     }
