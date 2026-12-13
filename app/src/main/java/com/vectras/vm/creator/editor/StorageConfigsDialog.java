@@ -728,6 +728,15 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
             setDrive(SELECT_CDROM_1_FILE_MODE, (configs.cdrom1.contains("/") ? "" : VmFileManager.getPath(vmId)).concat(configs.cdrom1), true);
         }
 
+        // A drive that is already configured holds a source too: without this, the same file
+        // could be picked into another slot because only the new pick's key was known.
+        rememberSource(SELECT_DISK_0_FILE_MODE, canonicalPathOf(textOf(binding.drive)));
+        rememberSource(SELECT_DISK_1_FILE_MODE, canonicalPathOf(textOf(binding.tieHd1)));
+        rememberSource(SELECT_CDROM_0_FILE_MODE, canonicalPathOf(textOf(binding.cdrom)));
+        rememberSource(SELECT_CDROM_1_FILE_MODE, canonicalPathOf(textOf(binding.tieCdrom1)));
+        rememberSource(SELECT_FLOPPY_A_FILE_MODE, canonicalPathOf(textOf(binding.tieFda)));
+        rememberSource(SELECT_FLOPPY_B_FILE_MODE, canonicalPathOf(textOf(binding.tieFdb)));
+
         binding.svSharedFolder.setChecked(configs.sharedFolder);
     }
 

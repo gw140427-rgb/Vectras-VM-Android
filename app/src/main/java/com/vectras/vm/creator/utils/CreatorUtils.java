@@ -140,15 +140,15 @@ public class CreatorUtils {
 
     /**
      * Identity of a picked document, for refusing the same image in two storage slots.
-     * A document with a real filesystem path compares by that path, so the same file picked
-     * from the file manager and from a provider is still one file; otherwise the URI decides.
-     * The paths the copy mode creates per slot must not be used for this: they differ on
-     * purpose and hid a repeated source.
+     * Only a path that is already a real file is used: resolving a generic content uri through
+     * FileUtils.getPath() would copy the whole document into the app's files folder just to
+     * name it (and name that copy from the display name, so two different documents with the
+     * same name would collide). Everything else is identified by its own uri.
      */
     public static String sourceKey(Context context, Uri uri) {
         if (context == null || uri == null) return "";
         try {
-            String path = FileUtils.getPath(context, uri);
+            String path = FileUtils.getFilePathFromUri(context, uri);
             if (path != null && !path.isEmpty()) {
                 File file = new File(path);
                 if (file.isFile()) return file.getCanonicalPath();
