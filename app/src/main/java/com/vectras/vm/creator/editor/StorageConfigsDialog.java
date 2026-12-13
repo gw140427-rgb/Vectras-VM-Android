@@ -181,8 +181,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
 
                     if (isAdded())
                         requireActivity().runOnUiThread(() -> {
-                            rememberSource(slot, sourceKey);
                             setDrive(slot, path);
+                            rememberSource(slot, sourceKey);
                         });
                 } catch (Exception e) {
                     if (isAdded())
@@ -292,8 +292,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
                         // file from the VM folder.
                         if (requireActivity().isFinishing() || requireActivity().isDestroyed()) return;
 
-                        rememberSource(slot, sourceKey);
                         setDrive(slot, path);
+                        rememberSource(slot, sourceKey);
                     });
                 } catch (Exception e) {
                     if (isAdded())
@@ -549,6 +549,13 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
 
         peddingTextInputEditText.setText(path != null ? path : "");
 
+        // A slot whose file came from somewhere other than a pick (a created image, an optical
+        // disc build) now holds that file, so its source is the file itself. A pick records the
+        // copied source right after this call and replaces this value.
+        if (path != null && !path.isEmpty() && !fromLoad) {
+            rememberSource(PENDING_SELECT_FILE_MODE, canonicalPathOf(path));
+        }
+
         if (path == null || path.isEmpty()) {
             // An emptied slot must stop holding its source, or the same file could never be
             // picked for another slot again.
@@ -667,6 +674,17 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         }
     }
 
+    /** The stored source of a slot when the config has one, otherwise the field's own file. */
+    private static String sourceKeyOf(String storedSource, String fieldPath) {
+        if (storedSource != null && !storedSource.isEmpty()) return storedSource;
+        return canonicalPathOf(fieldPath);
+    }
+
+    private String sourceKeyOf(int slot) {
+        String sourceKey = slotSourceKeys.get(slot);
+        return sourceKey == null ? "" : sourceKey;
+    }
+
     private static String canonicalPathOf(String path) {
         if (path == null || path.isEmpty()) return "";
         try {
@@ -729,13 +747,14 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         }
 
         // A drive that is already configured holds a source too: without this, the same file
-        // could be picked into another slot because only the new pick's key was known.
-        rememberSource(SELECT_DISK_0_FILE_MODE, canonicalPathOf(textOf(binding.drive)));
-        rememberSource(SELECT_DISK_1_FILE_MODE, canonicalPathOf(textOf(binding.tieHd1)));
-        rememberSource(SELECT_CDROM_0_FILE_MODE, canonicalPathOf(textOf(binding.cdrom)));
-        rememberSource(SELECT_CDROM_1_FILE_MODE, canonicalPathOf(textOf(binding.tieCdrom1)));
-        rememberSource(SELECT_FLOPPY_A_FILE_MODE, canonicalPathOf(textOf(binding.tieFda)));
-        rememberSource(SELECT_FLOPPY_B_FILE_MODE, canonicalPathOf(textOf(binding.tieFdb)));
+        // could be picked into another slot because only the new pick's key was known. A copied
+        // drive only carries its copy, so the stored source of the pick is used first.
+        rememberSource(SELECT_DISK_0_FILE_MODE, sourceKeyOf(configs.driveSource, textOf(binding.drive)));
+        rememberSource(SELECT_DISK_1_FILE_MODE, sourceKeyOf(configs.hd1Source, textOf(binding.tieHd1)));
+        rememberSource(SELECT_CDROM_0_FILE_MODE, sourceKeyOf(configs.cdromSource, textOf(binding.cdrom)));
+        rememberSource(SELECT_CDROM_1_FILE_MODE, sourceKeyOf(configs.cdrom1Source, textOf(binding.tieCdrom1)));
+        rememberSource(SELECT_FLOPPY_A_FILE_MODE, sourceKeyOf(configs.fdaSource, textOf(binding.tieFda)));
+        rememberSource(SELECT_FLOPPY_B_FILE_MODE, sourceKeyOf(configs.fdbSource, textOf(binding.tieFdb)));
 
         binding.svSharedFolder.setChecked(configs.sharedFolder);
     }
@@ -747,11 +766,20 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         configs.itemPath = textOf(binding.drive);
         configs.hd1 = textOf(binding.tieHd1);
 
+        // Keep the source of each slot with the VM, so a copied drive can still be recognized
+        // when this VM is edited later.
+        configs.driveSource = sourceKeyOf(SELECT_DISK_0_FILE_MODE);
+        configs.hd1Source = sourceKeyOf(SELECT_DISK_1_FILE_MODE);
+        configs.cdromSource = sourceKeyOf(SELECT_CDROM_0_FILE_MODE);
+        configs.cdrom1Source = sourceKeyOf(SELECT_CDROM_1_FILE_MODE);
+
         // On ARM64 the floppy section is hidden and never loaded; saving its empty fields
         // would erase a stored floppy configuration.
         if (binding.lnFloppyContainer.getVisibility() == View.VISIBLE) {
             configs.fda = textOf(binding.tieFda);
             configs.fdb = textOf(binding.tieFdb);
+            configs.fdaSource = sourceKeyOf(SELECT_FLOPPY_A_FILE_MODE);
+            configs.fdbSource = sourceKeyOf(SELECT_FLOPPY_B_FILE_MODE);
         }
 
         configs.imgCdrom = textOf(binding.cdrom);
