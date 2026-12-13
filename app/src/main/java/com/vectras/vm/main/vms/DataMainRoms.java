@@ -64,6 +64,17 @@ public class DataMainRoms {
 
     public String fdb = "";
 
+    // Source document behind each slot when the copy mode stored a copy of it (the value is
+    // CreatorUtils.sourceKey(): a canonical path or the document uri). Without it a copied
+    // drive only knows its own copy, so the same image could be picked into a second slot.
+    // Empty means the slot points at the file itself or the source of an older copy is unknown.
+    public String driveSource = "";
+    public String hd1Source = "";
+    public String cdromSource = "";
+    public String cdrom1Source = "";
+    public String fdaSource = "";
+    public String fdbSource = "";
+
 
     public boolean sharedFolder;
 
@@ -144,6 +155,12 @@ public class DataMainRoms {
         if (cdrom1 == null) cdrom1 = "";
         if (fda == null) fda = "";
         if (fdb == null) fdb = "";
+        if (driveSource == null) driveSource = "";
+        if (hd1Source == null) hd1Source = "";
+        if (cdromSource == null) cdromSource = "";
+        if (cdrom1Source == null) cdrom1Source = "";
+        if (fdaSource == null) fdaSource = "";
+        if (fdbSource == null) fdbSource = "";
         if (bootSnapshot == null) bootSnapshot = "";
         if (itemExtra == null) itemExtra = "";
         if (preset == null) preset = "";
