@@ -1,6 +1,7 @@
 package com.vectras.vm.creator.utils;
 
 import android.app.Activity;
+import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
 
@@ -91,7 +92,11 @@ public class CreatorUtils {
     }
 
     public String copyToTemp(Uri uri) throws IOException {
-        return copyToTemp(uri, "file");
+        return copyToTemp(uri, "file", null);
+    }
+
+    public String copyToTemp(Uri uri, String slot) throws IOException {
+        return copyToTemp(uri, slot, null);
     }
 
     /**
@@ -99,15 +104,59 @@ public class CreatorUtils {
      * name for two different slots (disk, cdrom, ...) can no longer overwrite the other slot's
      * pending copy. Re-picking for the same slot replaces that slot's own copy, as before.
      * The returned path is where the file lands in the VM folder once creation finishes.
+     *
+     * The name is resolved against the VM folder here, because the move at the end never
+     * overwrites what is already there: a taken name (an older copy, an added file) would make
+     * that move store the new copy under a suffixed name, while the config kept the path
+     * returned here and the VM went on using the old file. The plain name stays when the file
+     * that holds it is the one this pick replaces ({@code replacedPath}), because that file is
+     * marked for deletion as soon as the pick is applied and frees the name before the move.
      */
-    public String copyToTemp(Uri uri, String slot) throws IOException {
+    public String copyToTemp(Uri uri, String slot, String replacedPath) throws IOException {
         String fileName = sanitizeFileName(FileUtils.getFileNameFromUri(activity, uri));
         String safeSlot = sanitizeFileName(slot == null || slot.isEmpty() ? "file" : slot);
         String uniqueName = safeSlot + "-" + fileName;
 
         makeTempDirectory();
-        FileUtils.copyFileFromUri(activity, uri, VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + uniqueName));
-        return VmFileManager.getPath(vmId, uniqueName);
+
+        String pendingName = uniqueName;
+        File destination = new File(VmFileManager.quickGetPath(vmId), uniqueName);
+        if (destination.exists() && !isSameFile(destination, replacedPath)) {
+            pendingName = FileUtils.freeFileInFolder(new File(VmFileManager.quickGetPath(vmId)), uniqueName).getName();
+        }
+
+        FileUtils.copyFileFromUri(activity, uri, VmFileManager.getTempPath(activity, vmId, PENDING_FOLDER + pendingName));
+        return VmFileManager.getPath(vmId, pendingName);
+    }
+
+    private static boolean isSameFile(File file, String path) {
+        if (path == null || path.isEmpty()) return false;
+        try {
+            return file.getCanonicalPath().equals(new File(path).getCanonicalPath());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Identity of a picked document, for refusing the same image in two storage slots.
+     * A document with a real filesystem path compares by that path, so the same file picked
+     * from the file manager and from a provider is still one file; otherwise the URI decides.
+     * The paths the copy mode creates per slot must not be used for this: they differ on
+     * purpose and hid a repeated source.
+     */
+    public static String sourceKey(Context context, Uri uri) {
+        if (context == null || uri == null) return "";
+        try {
+            String path = FileUtils.getPath(context, uri);
+            if (path != null && !path.isEmpty()) {
+                File file = new File(path);
+                if (file.isFile()) return file.getCanonicalPath();
+            }
+        } catch (Exception ignored) {
+            // A provider that cannot answer still compares by its URI below.
+        }
+        return uri.toString();
     }
 
     public void moveAllFromTemp() {

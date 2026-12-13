@@ -606,8 +606,14 @@ public class FileUtils {
         if (!createDirectory(dst)) return false;
 
         // A folder move (recycle bin, pending files) must not merge into or overwrite an
-        // entry that is already there: keep both under a unique name instead.
+        // entry that is already there: keep both under a unique name instead. A pending file
+        // that has to be renamed here had a name taken in the VM folder, which the creator
+        // resolves before the copy; log it so a path mismatch is traceable.
         File target = uniqueDestination(new File(dstFolder, srcFile.getName()));
+        if (!target.getName().equals(srcFile.getName())) {
+            Log.w(TAG, "moveToFolder: " + srcFile.getName() + " is taken in " + dst
+                    + ", keeping the new file as " + target.getName());
+        }
         return move(src, target.getAbsolutePath());
     }
 
@@ -626,6 +632,14 @@ public class FileUtils {
             File candidate = new File(parent, base + " (" + i + ")" + extension);
             if (!candidate.exists()) return candidate;
         }
+    }
+
+    /**
+     * A file named {@code name} in {@code folder} that is free right now: {@code name} itself
+     * when nothing is there, otherwise the first free "name (1)" style variant.
+     */
+    public static File freeFileInFolder(File folder, String name) {
+        return uniqueDestination(new File(folder, name));
     }
 
     /**

@@ -34,6 +34,9 @@ import com.vectras.vm.utils.IntentUtils;
 import com.vectras.vterm.Terminal2;
 
 import java.io.File;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -159,14 +162,28 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         if (MainSettingsManager.copyFile(requireActivity())) {
             utils.showProgressDialog(getString(R.string.copying_file));
 
-            int slot = PENDING_SELECT_FILE_MODE;
+            final int slot = PENDING_SELECT_FILE_MODE;
+            final String replacedPath = PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE;
+            final android.content.Context appContext = requireContext().getApplicationContext();
             executor.execute(() -> {
                 try {
+                    // The copy mode gives every slot its own file name, so the path check in
+                    // setDrive() cannot see that both slots were given the same image; the
+                    // picked document itself has to be compared before anything is copied.
+                    final String sourceKey = CreatorUtils.sourceKey(appContext, uri);
+                    if (isSourceAlreadyInUse(slot, sourceKey)) {
+                        if (isAdded())
+                            requireActivity().runOnUiThread(() -> DialogUtils.oopsDialog(requireActivity(), getString(R.string.vm_creator_this_file_is_already_in_use_content)));
+                        return;
+                    }
 
-                    String path = utils.copyToTemp(uri, "slot" + slot);
+                    String path = utils.copyToTemp(uri, "slot" + slot, replacedPath);
 
                     if (isAdded())
-                        requireActivity().runOnUiThread(() -> setDrive(slot, path));
+                        requireActivity().runOnUiThread(() -> {
+                            rememberSource(slot, sourceKey);
+                            setDrive(slot, path);
+                        });
                 } catch (Exception e) {
                     if (isAdded())
                         requireActivity().runOnUiThread(() -> DialogUtils.oneDialog(requireActivity(),
@@ -204,6 +221,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
                 } else {
                     requireActivity().runOnUiThread(() -> utils.showProgressDialog(getString(R.string.just_a_moment)));
                     requireActivity().runOnUiThread(() -> {
+                        // Referenced in place: the file itself is the slot's identity.
+                        rememberSource(PENDING_SELECT_FILE_MODE, canonicalPathOf(filePathData.path));
                         setDrive(PENDING_SELECT_FILE_MODE, new File(filePathData.path).getAbsolutePath());
                         utils.dissmissProgressDialog();
                     });
@@ -248,11 +267,22 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
             utils.showProgressDialog(getString(R.string.copying_file));
 
             int slot = PENDING_SELECT_FILE_MODE;
+            final String replacedPath = PENDING_OLD_FILE_AFTER_SELECTED_NEW_FILE;
+            final android.content.Context appContext = requireContext().getApplicationContext();
             executor.execute(() -> {
                 try {
                     if (!isAdded()) return;
 
-                    String path = utils.copyToTemp(_content_describer, "slot" + slot);
+                    // See handleFile(): the copy mode hides a repeated source behind per-slot
+                    // names, so the document itself is what has to be compared.
+                    final String sourceKey = CreatorUtils.sourceKey(appContext, _content_describer);
+                    if (isSourceAlreadyInUse(slot, sourceKey)) {
+                        if (isAdded())
+                            requireActivity().runOnUiThread(() -> DialogUtils.oopsDialog(requireActivity(), getString(R.string.vm_creator_this_file_is_already_in_use_content)));
+                        return;
+                    }
+
+                    String path = utils.copyToTemp(_content_describer, "slot" + slot, replacedPath);
 
                     if (!isAdded()) return;
 
@@ -262,6 +292,7 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
                         // file from the VM folder.
                         if (requireActivity().isFinishing() || requireActivity().isDestroyed()) return;
 
+                        rememberSource(slot, sourceKey);
                         setDrive(slot, path);
                     });
                 } catch (Exception e) {
@@ -306,6 +337,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
                                 null,
                                 null);
                     } else {
+                        // Referenced in place: the file itself is the slot's identity.
+                        rememberSource(PENDING_SELECT_FILE_MODE, canonicalPathOf(path));
                         setDrive(PENDING_SELECT_FILE_MODE, path);
                     }
                 });
@@ -517,6 +550,9 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         peddingTextInputEditText.setText(path != null ? path : "");
 
         if (path == null || path.isEmpty()) {
+            // An emptied slot must stop holding its source, or the same file could never be
+            // picked for another slot again.
+            rememberSource(PENDING_SELECT_FILE_MODE, null);
             if (PENDING_SELECT_FILE_MODE == SELECT_FLOPPY_A_FILE_MODE || PENDING_SELECT_FILE_MODE == SELECT_FLOPPY_B_FILE_MODE) {
                 peddingTextInputLayout.setEndIconMode(TextInputLayout.END_ICON_NONE);
             } else {
@@ -601,6 +637,43 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
 
     private String textOf(TextInputEditText editText) {
         return editText.getText() == null ? "" : editText.getText().toString();
+    }
+
+    /**
+     * The picked document behind each slot's file. With the copy mode every slot gets its own
+     * file name (slot0-image.qcow2, slot1-image.qcow2), so comparing the paths in the fields
+     * accepted the same image twice as two separate drives; the source identity is what has to
+     * be compared instead, both for the copied and for the referenced-in-place case.
+     */
+    private final Map<Integer, String> slotSourceKeys = Collections.synchronizedMap(new HashMap<>());
+
+    private boolean isSourceAlreadyInUse(int slot, String sourceKey) {
+        if (sourceKey == null || sourceKey.isEmpty()) return false;
+
+        synchronized (slotSourceKeys) {
+            for (Map.Entry<Integer, String> entry : slotSourceKeys.entrySet()) {
+                if (entry.getKey() != slot && sourceKey.equals(entry.getValue())) return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void rememberSource(int slot, String sourceKey) {
+        if (sourceKey == null || sourceKey.isEmpty()) {
+            slotSourceKeys.remove(slot);
+        } else {
+            slotSourceKeys.put(slot, sourceKey);
+        }
+    }
+
+    private static String canonicalPathOf(String path) {
+        if (path == null || path.isEmpty()) return "";
+        try {
+            return new File(path).getCanonicalPath();
+        } catch (Exception e) {
+            return path;
+        }
     }
 
     final int PICK_DRIVE_FILE_MODE = 0;
