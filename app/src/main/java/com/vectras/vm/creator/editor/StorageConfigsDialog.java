@@ -181,8 +181,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
 
                     if (isAdded())
                         requireActivity().runOnUiThread(() -> {
-                            rememberSource(slot, sourceKey);
                             setDrive(slot, path);
+                            rememberSource(slot, sourceKey);
                         });
                 } catch (Exception e) {
                     if (isAdded())
@@ -292,8 +292,8 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
                         // file from the VM folder.
                         if (requireActivity().isFinishing() || requireActivity().isDestroyed()) return;
 
-                        rememberSource(slot, sourceKey);
                         setDrive(slot, path);
+                        rememberSource(slot, sourceKey);
                     });
                 } catch (Exception e) {
                     if (isAdded())
@@ -548,6 +548,13 @@ public class StorageConfigsDialog extends BottomSheetDialogFragment {
         TextInputEditText peddingTextInputEditText = getPeddingStorageEditText();
 
         peddingTextInputEditText.setText(path != null ? path : "");
+
+        // A slot whose file came from somewhere other than a pick (a created image, an optical
+        // disc build) now holds that file, so its source is the file itself. A pick records the
+        // copied source right after this call and replaces this value.
+        if (path != null && !path.isEmpty() && !fromLoad) {
+            rememberSource(PENDING_SELECT_FILE_MODE, canonicalPathOf(path));
+        }
 
         if (path == null || path.isEmpty()) {
             // An emptied slot must stop holding its source, or the same file could never be
