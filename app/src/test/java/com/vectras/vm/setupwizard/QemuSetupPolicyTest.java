@@ -56,4 +56,57 @@ public class QemuSetupPolicyTest {
             assertTrue("Missing package: " + required, packages.contains(required));
         }
     }
+
+    @Test
+    public void acceptsBothNeoVmAndLegacyVectrasBootstrapFileNames() {
+        for (String abi : new String[]{"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}) {
+            assertTrue(abi, QemuSetupPolicy.isAcceptedBootstrapFile("neovm-bootstrap-" + abi + ".tar.gz", abi));
+            assertTrue(abi, QemuSetupPolicy.isAcceptedBootstrapFile("vectras-vm-" + abi + ".tar.gz", abi));
+        }
+        assertTrue(QemuSetupPolicy.isAcceptedBootstrapFile("  NeoVM-Bootstrap-ARM64-V8A.TAR.GZ ", "arm64-v8a"));
+    }
+
+    @Test
+    public void rejectsOtherAbiAndNonArchiveNames() {
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("neovm-bootstrap-x86_64.tar.gz", "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("vectras-vm-armeabi-v7a.tar.gz", "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("neovm-bootstrap-arm64-v8a.zip", "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("neovm-bootstrap-arm64-v8a.tar", "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile(null, "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("", "arm64-v8a"));
+    }
+
+    @Test
+    public void acceptsRenamedArchiveWhenItDoesNotNameAnotherAbi() {
+        assertTrue(QemuSetupPolicy.isAcceptedBootstrapFile("QEMU (1).tar.gz", "arm64-v8a"));
+        assertFalse(QemuSetupPolicy.isAcceptedBootstrapFile("QEMU x86.tar.gz", "arm64-v8a"));
+    }
+
+    @Test
+    public void assetsAbiPicksFirstSupportedAbi() {
+        org.junit.Assert.assertEquals("arm64-v8a",
+                QemuSetupPolicy.assetsAbi(new String[]{"armeabi", "arm64-v8a", "armeabi-v7a"}));
+        org.junit.Assert.assertEquals("x86_64",
+                QemuSetupPolicy.assetsAbi(new String[]{"x86_64"}));
+        org.junit.Assert.assertEquals("riscv64",
+                QemuSetupPolicy.assetsAbi(new String[]{"riscv64"}));
+        org.junit.Assert.assertEquals("", QemuSetupPolicy.assetsAbi(null));
+    }
+
+    @Test
+    public void thirtyTwoBitQemuUsesPinnedLegacyAlpinePackages() {
+        for (String abi : new String[]{"armeabi-v7a", "x86"}) {
+            String packages = QemuSetupPolicy.alpineQemuPackages(abi);
+            assertTrue(packages.contains("qemu=8.1.5-r0"));
+            assertTrue(packages.contains("qemu-system-x86_64"));
+            assertTrue(packages.contains("qemu-system-aarch64"));
+            assertTrue(packages.contains("qemu-modules"));
+            String repos = QemuSetupPolicy.alpineQemuRepositoryArgs(abi);
+            assertTrue(repos.contains("v3.19/main"));
+            assertTrue(repos.contains("v3.19/community"));
+        }
+        org.junit.Assert.assertEquals(QemuSetupPolicy.ALPINE_QEMU_PACKAGES, QemuSetupPolicy.alpineQemuPackages("arm64-v8a"));
+        org.junit.Assert.assertEquals("", QemuSetupPolicy.alpineQemuRepositoryArgs("arm64-v8a"));
+        org.junit.Assert.assertEquals("", QemuSetupPolicy.alpineQemuRepositoryArgs("x86_64"));
+    }
 }

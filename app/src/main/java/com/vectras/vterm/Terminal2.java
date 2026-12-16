@@ -8,6 +8,8 @@ import android.util.Log;
 import com.vectras.vm.AppConfig;
 import com.vectras.vm.R;
 import com.vectras.vm.logger.VectrasStatus;
+import com.vectras.vm.setupwizard.ProotEnv;
+import com.vectras.vm.setupwizard.ProotRuntime;
 import com.vectras.vm.utils.FileUtils;
 import com.vectras.vm.utils.ProgressDialog;
 
@@ -112,9 +114,16 @@ public class Terminal2 {
                 ProcessBuilder processBuilder = new ProcessBuilder();
                 processBuilder.redirectErrorStream(true);
 
-                String filesDir = Objects.requireNonNull(context.getFilesDir().getAbsolutePath());
+                File filesDirFile = Objects.requireNonNull(context.getFilesDir());
+                String filesDir = filesDirFile.getAbsolutePath();
                 String prootPath = new File(filesDir, "usr/bin/proot").getAbsolutePath();
                 String tmpDir = new File(filesDir, "usr/tmp").getAbsolutePath();
+
+                // Repair an older/partial extraction (missing libtalloc.so.2 file, execute bits)
+                // before Android's linker starts proot.
+                if (ProotRuntime.hasProot(filesDirFile) && !ProotRuntime.isRuntimeReady(filesDirFile)) {
+                    ProotRuntime.repair(filesDirFile);
+                }
 
                 if (!FileUtils.isFileExists(filesDir + "/distro" + shell)) {
                     setDefaultShell();
@@ -124,6 +133,9 @@ public class Terminal2 {
                     FileUtils.createDirectory(filesDir + "/distro" + home);
                 }
 
+                // The Termux-built proot links libtalloc.so.2 / libandroid-shmem.so from
+                // filesDir/usr/lib and loads its loader from filesDir/usr/libexec/proot.
+                ProotEnv.apply(processBuilder.environment(), filesDirFile);
                 processBuilder.environment().put("PROOT_TMP_DIR", tmpDir);
                 processBuilder.environment().put("HOME", home);
                 processBuilder.environment().put("USER", user);

@@ -32,10 +32,13 @@ public class CommandUtils {
     }
 
     public static String getQemuVersion(Context context) {
-        return VectrasApp.getContext() == null ? "Unknow" : new Terminal2(context).executeOnThisThread("qemu-system-x86_64 --version | head -n1 | awk '{print $4}'").replaceAll("\n", "");
+        Context effectiveContext = context != null ? context : VectrasApp.getContext();
+        if (effectiveContext == null) return "Unknown";
+        return new Terminal2(effectiveContext).executeOnThisThread("qemu-system-x86_64 --version | head -n1 | awk '{print $4}'").replaceAll("\n", "");
     }
 
     public static boolean is3dfxVersion(Context context) {
-        return VectrasApp.getContext() != null && new Terminal2(context).executeOnThisThread("qemu-system-x86_64 --version").contains("3dfx");
+        Context effectiveContext = context != null ? context : VectrasApp.getContext();
+        return effectiveContext != null && new Terminal2(effectiveContext).executeOnThisThread("qemu-system-x86_64 --version").contains("3dfx");
     }
 }
