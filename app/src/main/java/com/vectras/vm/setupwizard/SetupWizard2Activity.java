@@ -42,6 +42,7 @@ import com.vectras.vm.utils.TarUtils;
 import com.vectras.vm.utils.UIUtils;
 import com.vectras.vterm.Terminal2;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Objects;
@@ -122,7 +123,8 @@ public class SetupWizard2Activity extends AppCompatActivity {
     }
 
     private void initialize() {
-        tarPath = getExternalFilesDir("data") + "/data.tar.gz";
+        File externalDataDir = getExternalFilesDir("data");
+        tarPath = (externalDataDir != null ? externalDataDir : getFilesDir()) + "/data.tar.gz";
 
         ListUtils.setupMirrorListForListmap(mirrorList);
 
@@ -415,6 +417,9 @@ public class SetupWizard2Activity extends AppCompatActivity {
             if (isFinishing() || isDestroyed()) return;
             if (isSuccess) {
                 try {
+                    if (body == null) {
+                        throw new IllegalArgumentException("Empty QEMU setup JSON");
+                    }
                     JsonObject manifest = JsonParser.parseString(body).getAsJsonObject();
                     String abi = Build.SUPPORTED_ABIS[0];
                     String key = QemuSetupPolicy.manifestKey(abi);
@@ -474,6 +479,7 @@ public class SetupWizard2Activity extends AppCompatActivity {
         isExecutingCommand = true;
         uiController(STEP_INSTALLING_PACKAGES);
 
+        final String deviceAbi = Build.SUPPORTED_ABIS[0];
         new Thread(() -> {
             final String checkQemuCommand;
             final String downloadQemuCommand;
@@ -497,7 +503,7 @@ public class SetupWizard2Activity extends AppCompatActivity {
                     }
                 } catch (Exception e) {
                     isExecutingCommand = false;
-                    runOnUiThread(() -> uiController(STEP_ERROR, e.toString()));
+                    runOnUiThread(() -> uiController(STEP_ERROR, getString(R.string.this_bootstrap_file_is_invalid)));
                     return;
                 }
             }
@@ -549,7 +555,8 @@ public class SetupWizard2Activity extends AppCompatActivity {
                 cmd += " echo \"Installing Qemu...\";";
                 if (installQemuFromPackages) {
                     cmd += " echo \"Installing QEMU from Alpine packages...\";" +
-                            " apk add --no-cache " + QemuSetupPolicy.ALPINE_QEMU_PACKAGES + ";" +
+                            " apk add --no-cache" + QemuSetupPolicy.alpineQemuRepositoryArgs(deviceAbi)
+                            + " " + QemuSetupPolicy.alpineQemuPackages(deviceAbi) + ";" +
                             " for binary in qemu-system-i386 qemu-system-x86_64 qemu-system-aarch64 qemu-system-ppc qemu-img; do " +
                             " /usr/bin/\"$binary\" --version || exit $?; done;";
                 } else {
@@ -577,8 +584,9 @@ public class SetupWizard2Activity extends AppCompatActivity {
     private final ActivityResultLauncher<String> bootstrapFilePicker =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri != null) {
-                    String abi = Build.SUPPORTED_ABIS[0];
-                    if (FileUtils.getFileNameFromUri(this, uri).endsWith(abi + ".tar.gz")) {
+                    String abi = QemuSetupPolicy.assetsAbi(Build.SUPPORTED_ABIS);
+                    String fileName = FileUtils.getFileNameFromUri(this, uri);
+                    if (fileName == null || QemuSetupPolicy.isAcceptedBootstrapFile(fileName, abi)) {
                         uiController(STEP_INSTALLING_PACKAGES);
                         new Thread(() -> {
                             try {
@@ -595,7 +603,7 @@ public class SetupWizard2Activity extends AppCompatActivity {
                     } else {
                         DialogUtils.oneDialog(this,
                                 getString(R.string.invalid_file),
-                                getString(R.string.please_select) + " vectras-vm-" + abi + ".tar.gz.",
+                                getString(R.string.please_select) + " neovm-bootstrap-" + abi + ".tar.gz (" + "vectras-vm-" + abi + ".tar.gz).",
                                 getResources().getString(R.string.ok),
                                 true,
                                 R.drawable.warning_48px,

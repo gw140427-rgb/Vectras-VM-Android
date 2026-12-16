@@ -67,7 +67,7 @@ public final class QemuDevicePolicy {
      * a working display device; x86-only cards fall back to virtio-gpu-pci on non-x86 targets.
      */
     public static String resolveGraphics(String arch, String selected) {
-        String value = selected == null ? "" : selected;
+        String value = selected == null ? "" : selected.trim();
         if (NONE_VALUE.equals(value)) return NONE_VALUE;
 
         if (isNonX86(arch)) {
@@ -90,7 +90,7 @@ public final class QemuDevicePolicy {
      * (cs4231a, sb16, adlib) are replaced with the PCI Intel HDA controller the virt machine supports.
      */
     public static String resolveSound(String arch, String selected) {
-        String value = selected == null ? "" : selected;
+        String value = selected == null ? "" : selected.trim();
         if (isArm64(arch) && LEGACY_ISA_SOUND.contains(value)) return INTEL_HDA;
         return value;
     }

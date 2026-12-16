@@ -96,4 +96,12 @@ public class QemuDevicePolicyTest {
         assertEquals("", QemuDevicePolicy.inputQemuArgs("ARM64", "", "", false));
         assertEquals("", QemuDevicePolicy.inputQemuArgs("X86_64", "", "", false));
     }
+
+    @Test
+    public void selectedDeviceValuesAreTrimmedBeforeMatching() {
+        assertEquals(" -device virtio-gpu-pci", QemuDevicePolicy.graphicsQemuArgs("ARM64", " virtio-vga "));
+        assertEquals("intel-hda", QemuDevicePolicy.resolveSound("ARM64", " sb16 "));
+        assertEquals("", QemuDevicePolicy.resolveSound("ARM64", "  "));
+        assertEquals("", QemuDevicePolicy.resolveSound("ARM64", null));
+    }
 }

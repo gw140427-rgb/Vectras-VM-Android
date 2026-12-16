@@ -148,7 +148,8 @@ public final class BackgroundJob {
         environment.add("XDG_RUNTIME_DIR=${TMPDIR}");
         environment.add("HOME=" + TermuxService.HOME_PATH);
         //environment.add("PREFIX=" + TermuxService.PREFIX_PATH);
-        //environment.add("LD_LIBRARY_PATH=" + TermuxService.PREFIX_PATH + "/lib");
+        // The bundled Termux proot needs the app's own lib directory and loader paths.
+        com.vectras.vm.setupwizard.ProotEnv.applyToList(environment, new File(TermuxService.FILES_PATH));
         environment.add("LANG=en_US.UTF-8");
         //environment.add("PATH=" + TermuxService.PREFIX_PATH + "/bin");
         environment.add("PWD=" + cwd);

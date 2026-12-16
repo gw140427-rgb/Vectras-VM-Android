@@ -567,11 +567,19 @@ public class FileUtils {
             }
         }
 
-        if (result == null) {
+        if (result == null || result.trim().isEmpty()) {
             String path = uri.getLastPathSegment();
+            if (path == null) path = uri.getPath();
             if (path != null) {
+                path = Uri.decode(path);
                 int cut = path.lastIndexOf('/');
-                result = cut != -1 ? path.substring(cut + 1) : path;
+                if (cut != -1) path = path.substring(cut + 1);
+                // DocumentsProvider ids look like "primary:Download/file.tar.gz".
+                int colon = path.lastIndexOf(':');
+                if (colon != -1) path = path.substring(colon + 1);
+                result = path;
+            } else {
+                result = null;
             }
         }
 

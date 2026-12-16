@@ -33,7 +33,7 @@ public class SetupFeatureCore {
     }
 
     public static boolean isInstalledProot(Context context) {
-        return FileUtils.isFileExists(context.getFilesDir().getAbsolutePath() + "/usr/bin/proot");
+        return ProotRuntime.isProotUsable(context.getFilesDir());
     }
 
     public static boolean isInstalledDistro(Context context) {
@@ -108,6 +108,10 @@ public class SetupFeatureCore {
             lastErrorLog = "The bundled bootstrap or Alpine system is incomplete.";
             return false;
         }
+        if (!ProotRuntime.repair(context.getFilesDir())) {
+            lastErrorLog = "The bundled proot runtime files (libtalloc.so.2 / libandroid-shmem.so) are incomplete.";
+            return false;
+        }
         File tmpDir = new File(context.getFilesDir(), "usr/tmp");
         if (!tmpDir.isDirectory() && !tmpDir.mkdirs()) {
             lastErrorLog = "Failed to create the proot temporary directory.";
@@ -122,7 +126,7 @@ public class SetupFeatureCore {
     public static boolean extractSystemFiles(Context context, String fromAsset, String extractTo, boolean tryNoSameOwner) {
         String randomFileName = VMManager.startRamdomVMID();
         String filesDir = context.getFilesDir().getAbsolutePath();
-        String abi = Build.SUPPORTED_ABIS[0];
+        String abi = QemuSetupPolicy.assetsAbi(Build.SUPPORTED_ABIS);
         String assetPath = fromAsset + "/" + abi + ".tar";
         String extractedFilePath = filesDir + "/" + randomFileName + ".tar";
         File destDir = new File(filesDir + "/" + extractTo);
@@ -161,6 +165,10 @@ public class SetupFeatureCore {
 
                 // If there was any output in stderr, treat it as an error
                 if (exitCode == 0 && errorOutput.length() <= 0) {
+                    if (fromAsset.contains("bootstrap") && !ProotRuntime.repair(new File(filesDir))) {
+                        lastErrorLog = "The bundled proot runtime files are incomplete after extraction.";
+                        return false;
+                    }
                     return true;
                 } else {
                     lastErrorLog = errorOutput.toString();
@@ -182,8 +190,10 @@ public class SetupFeatureCore {
 
     public static boolean mkSymlinks(String libPath) {
         Log.d(TAG, "mkSymlinks: Creating...");
-        return FileUtils.symlink(libPath + "libtalloc.so.2.4.2", libPath + "libtalloc.so.2") &&
-                FileUtils.symlink(libPath + "libtalloc.so.2", libPath + "libtalloc.so");
+        File libDir = new File(libPath);
+        File usrDir = libDir.getParentFile();
+        File filesDir = usrDir == null ? null : usrDir.getParentFile();
+        return ProotRuntime.ensureLibraries(filesDir);
     }
 
     public static void fixPermissions(String distroPath) {
@@ -204,7 +214,7 @@ public class SetupFeatureCore {
     public static boolean copyAssetToFile(Context context, String assetPath, String outputPath) {
         try (InputStream in = context.getAssets().open(assetPath);
              OutputStream out = new FileOutputStream(outputPath)) {
-            byte[] buffer = new byte[1024];
+            byte[] buffer = new byte[8192];
             int read;
             while ((read = in.read(buffer)) != -1) {
                 out.write(buffer, 0, read);
