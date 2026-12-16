@@ -135,7 +135,7 @@ public class VmPresets {
                 config.cores = positionOfCore(context, config.itemArch, Math.min(4, deviceCores));
                 config.memory = Math.min(2048, recommendMemory(deviceMemory));
                 config.machine = findPosition(context, ListManager.machines(context, config.itemArch), "virt");
-                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-vga");
+                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-gpu-pci");
                 config.networkCard = findPosition(context, ListManager.networkCards(context), "virtio-net-pci");
                 config.soundCard = findPosition(context, ListManager.soundCards(context), "intel-hda");
                 config.isUseDefaultBios = true;
@@ -151,7 +151,7 @@ public class VmPresets {
                 config.cores = positionOfCore(context, config.itemArch, Math.min(4, deviceCores));
                 config.memory = Math.min(4096, recommendMemory(deviceMemory));
                 config.machine = findPosition(context, ListManager.machines(context, config.itemArch), "virt");
-                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-vga");
+                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-gpu-pci");
                 config.networkCard = findPosition(context, ListManager.networkCards(context), "e1000e");
                 config.soundCard = findPosition(context, ListManager.soundCards(context), "ich9-intel-hda");
                 config.isUseDefaultBios = true;
@@ -221,6 +221,14 @@ public class VmPresets {
         config.isUseLocalTime = true;
         config.isUseDefaultBios = true;
         config.isShowBootMenu = true;
+    }
+
+    /**
+     * Default RAM for a brand new VM: enough for a modern graphical installer instead of the old
+     * 512 MB, but capped at 2 GB so a 4-6 GB phone keeps room for Android itself.
+     */
+    public static int recommendedNewVmMemory(@NonNull Context context) {
+        return Math.min(2048, recommendMemory(getDeviceMemoryMb(context)));
     }
 
     /**

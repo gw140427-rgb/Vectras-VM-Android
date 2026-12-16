@@ -13,7 +13,7 @@ for binary in /usr/local/bin/qemu-system-* /usr/bin/qemu-system-* /usr/local/bin
     fi
 done
 
-# Some older archives link to libiscsi, absent from Alpine 3.19 main/community.
+# Some older archives link to libiscsi, absent from Alpine 3.25 main/community.
 # Use testing only for this package; do not change the system repositories.
 if [ "$needs_libiscsi" = true ]; then
     apk add --repository https://dl-cdn.alpinelinux.org/alpine/edge/testing libiscsi

@@ -694,14 +694,23 @@ public class VMCreatorActivity extends AppCompatActivity {
             case MainSettingsManager.PPC_ARCH -> current.cores = 0;
         }
 
-        current.memory = 512;
+        current.memory = VmPresets.recommendedNewVmMemory(this);
 
         current.graphicCard = 1; // Default
-
         current.networkCard = 3; // Intel E1000 (82540EM)
 
         // ENSONIQ AudioPCI ES1370 : Intel HD Audio Controller (ich6)
         current.soundCard = currentArch.equals(MainSettingsManager.PPC_ARCH) ? 5 : 2;
+
+        if (currentArch.equals(MainSettingsManager.ARM64_ARCH)) {
+            // The ARM64 virt machine has no PS/2 or default USB controller: use USB input and
+            // the devices that actually exist in qemu-system-aarch64.
+            current.graphicCard = findListPosition(ListManager.graphicCards(this), "virtio-gpu-pci", current.graphicCard);
+            current.networkCard = findListPosition(ListManager.networkCards(this), "virtio-net-pci", current.networkCard);
+            current.soundCard = findListPosition(ListManager.soundCards(this), "intel-hda", current.soundCard);
+            current.mouse = findListPosition(ListManager.mouseTypes(this), "usb-tablet", 0);
+            current.keyboard = findListPosition(ListManager.keyboardTypes(this), "usb-kbd", 0);
+        }
 
         // TCG (multi-threaded) : TCG (single-threaded)
         current.accel = DeviceUtils.is64bit() ? 2 : 1;
@@ -715,6 +724,15 @@ public class VMCreatorActivity extends AppCompatActivity {
     private String extra(String key) {
         String value = getIntent().getStringExtra(key);
         return value == null ? "" : value;
+    }
+
+    private int findListPosition(ArrayList<HashMap<String, Object>> list, String value, int fallback) {
+        if (list == null) return fallback;
+        for (int i = 0; i < list.size(); i++) {
+            Object item = list.get(i).get("value");
+            if (item != null && value.equalsIgnoreCase(item.toString())) return i;
+        }
+        return fallback;
     }
 
     private void checkVMID() {

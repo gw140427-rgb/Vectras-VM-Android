@@ -1102,6 +1102,7 @@ E.g. <b>META</b> for <i>META key</i>, \n
     <string name="ensoniq_audiopci_es1370" translatable="false">ENSONIQ AudioPCI ES1370</string>
     <string name="creative_sound_blaster_16" translatable="false">Creative Sound Blaster 16</string>
     <string name="yamaha_ym3812_opl2" translatable="false">Yamaha YM3812 (OPL2)</string>
+    <string name="virtio_sound" translatable="false">VirtIO Sound (virtio-sound-pci)</string>
 
     <!-- Graphics cards -->
     <string name="standard_vga" translatable="false">Standard VGA</string>
@@ -1111,6 +1112,8 @@ E.g. <b>META</b> for <i>META key</i>, \n
     <string name="virtio_vga" translatable="false">VirtIO VGA</string>
     <string name="ati" translatable="false">ATi</string>
     <string name="bochs" translatable="false">Bochs</string>
+    <string name="virtio_gpu" translatable="false">VirtIO GPU (virtio-gpu-pci)</string>
+    <string name="ramfb" translatable="false">RAM Framebuffer (ramfb)</string>
 
     <!-- Feature: User Profile -->
 
