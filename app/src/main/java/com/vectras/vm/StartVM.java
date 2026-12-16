@@ -8,12 +8,12 @@ import android.util.Log;
 import com.vectras.qemu.Config;
 import com.vectras.qemu.MainSettingsManager;
 import com.vectras.qemu.utils.RamInfo;
-import com.vectras.vm.creator.configs.ListManager;
 import com.vectras.vm.creator.utils.VMCreatorSelector;
 import com.vectras.vm.main.vms.DataMainRoms;
 import com.vectras.vm.manager.BatteryEmulatorManager;
 import com.vectras.vm.manager.FirmwareManager;
 import com.vectras.vm.manager.ParamManager;
+import com.vectras.vm.manager.QemuDevicePolicy;
 import com.vectras.vm.manager.QemuManager;
 import com.vectras.vm.manager.SnapshotManager;
 import com.vectras.vm.manager.SshManager;
@@ -167,22 +167,13 @@ public class StartVM {
             }
         }
 
-        String inputDevicesParams = "";
         String mouse = selectorValue(VMCreatorSelector.getMouse(activity, vmData.mouse));
-        if (!mouse.isEmpty()) {
-            inputDevicesParams += " -device " + mouse;
-        }
         String keyboard = selectorValue(VMCreatorSelector.getKeyboard(activity, vmData.keyboard));
-        if (!keyboard.isEmpty()) {
-            inputDevicesParams += " -device " + keyboard;
-        }
-        if (!inputDevicesParams.isEmpty() && !ParamManager.hasUsb(extraParams)) inputDevicesParams = " -usb" + inputDevicesParams;
+        String inputDevicesParams = QemuDevicePolicy.inputQemuArgs(
+                MainSettingsManager.getArch(activity), mouse, keyboard, ParamManager.hasUsb(extraParams));
 
-        String graphicsParams = "";
         String graphics = selectorValue(VMCreatorSelector.getGraphicsCard(activity, vmData.graphicCard));
-        if (!graphics.isEmpty()) {
-            graphicsParams = graphics.equals(ListManager.NONE_VALUE) ? " -vga none" : " -device " + graphics;
-        }
+        String graphicsParams = QemuDevicePolicy.graphicsQemuArgs(MainSettingsManager.getArch(activity), graphics);
 
         String networkParams = "";
         String network = selectorValue(VMCreatorSelector.getNetworkCard(activity, vmData.networkCard));
@@ -204,14 +195,15 @@ public class StartVM {
         }
 
         String soundParams = "";
-        String sound = selectorValue(VMCreatorSelector.getSoundCard(activity, vmData.soundCard));
+        String sound = QemuDevicePolicy.resolveSound(MainSettingsManager.getArch(activity),
+                selectorValue(VMCreatorSelector.getSoundCard(activity, vmData.soundCard)));
         if (!sound.isEmpty()) {
             String audioDevId = "audiodev" + System.currentTimeMillis();
 
             soundParams = " -device " +
                     sound +
                     (
-                            sound.contains("intel-hda") ?
+                            QemuDevicePolicy.needsHdaCodec(sound) ?
                                     " -device hda-duplex" :
                                     ""
                     ) +
@@ -311,7 +303,7 @@ public class StartVM {
             if (notEmpty(vmConfigs.imgCdrom)) {
                 if (MainSettingsManager.getArch(activity).equals("ARM64")) {
                     cdrom += " -device";
-                    cdrom += " nec-usb-xhci,id=usbopticaldiscreader0";
+                    cdrom += " qemu-xhci,id=usbopticaldiscreader0";
                     cdrom += " -device";
                     cdrom += " usb-storage,bus=usbopticaldiscreader0.0,drive=cdromdrive0";
                     cdrom += " -drive";
@@ -338,7 +330,7 @@ public class StartVM {
 
                 if (MainSettingsManager.getArch(activity).equals("ARM64")) {
                     cdromParams = " -device";
-                    cdromParams += " nec-usb-xhci,id=" + controllerId;
+                    cdromParams += " qemu-xhci,id=" + controllerId;
                     cdromParams += " -device";
                     cdromParams += " usb-storage,bus=" + controllerId + ".0,drive=cdromdrive1";
                     cdromParams += " -drive";

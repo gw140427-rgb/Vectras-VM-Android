@@ -555,7 +555,8 @@ public class SetupWizard2Activity extends AppCompatActivity {
                 } else {
                     cmd += " tar -xzvf " + shellQuote(qemuArchivePath) + " -C /;" +
                             " rm " + shellQuote(qemuArchivePath) + ";" +
-                            " chmod 755 /usr/local/bin/*;";
+                            " (chmod 755 /usr/local/bin/* 2>/dev/null || true);" +
+                            " (chmod 755 /usr/bin/qemu-* 2>/dev/null || true);";
                 }
                 if (ACTION != ACTION_SYSTEM_UPDATE) {
                     cmd += " echo \"Just a sec...\";" +

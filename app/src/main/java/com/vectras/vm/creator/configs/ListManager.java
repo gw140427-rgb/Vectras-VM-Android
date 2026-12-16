@@ -307,6 +307,7 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.ensoniq_audiopci_es1370), "ES1370");
         UniversalPickerDialog.putToList(list, context.getString(R.string.creative_sound_blaster_16), "sb16");
         UniversalPickerDialog.putToList(list, context.getString(R.string.yamaha_ym3812_opl2), "adlib");
+        UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_sound), "virtio-sound-pci");
         return list;
     }
 
@@ -321,6 +322,9 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_vga), "virtio-vga");
         UniversalPickerDialog.putToList(list, context.getString(R.string.bochs), "bochs-display");
         UniversalPickerDialog.putToList(list, context.getString(R.string.ati), "ati-vga");
+        // ARM64/virt devices (appended so previously saved indexes stay valid).
+        UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_gpu), "virtio-gpu-pci");
+        UniversalPickerDialog.putToList(list, context.getString(R.string.ramfb), "ramfb");
         return list;
     }
 

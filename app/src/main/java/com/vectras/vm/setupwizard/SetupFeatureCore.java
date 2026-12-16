@@ -94,8 +94,8 @@ public class SetupFeatureCore {
                 }
             }
 
-            if (!extractSystemFiles(context, "alpine19", "distro", false)) {
-                if (!extractSystemFiles(context, "alpine19", "distro", true)) return false;
+            if (!extractSystemFiles(context, "alpine325", "distro", false)) {
+                if (!extractSystemFiles(context, "alpine325", "distro", true)) return false;
             }
             return finishSystemFilesSetup(context);
         }
