@@ -9,6 +9,7 @@ import android.widget.Toast;
 import com.vectras.vm.R;
 import com.vectras.vm.utils.ClipboardUltils;
 import com.vectras.vm.utils.DialogUtils;
+import com.vectras.vm.utils.FileUtils;
 import com.vectras.vm.utils.ProgressDialog;
 import com.vectras.vterm.Terminal2;
 
@@ -123,11 +124,9 @@ public class HostSharedFolder {
                 }
 
                 File script = new File(context.getFilesDir(), SERVER_SCRIPT);
-                try (FileWriter writer = new FileWriter(script)) {
-                    writer.write(SERVER_SOURCE);
-                } catch (Exception e) {
-                    // Reported through the not-running dialog below.
-                }
+                // Atomic: a half-written server script must never be the one python runs.
+                FileUtils.atomicWrite(script,
+                        SERVER_SOURCE.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
                 new Terminal2(context).execute("python3 " + shellQuote(script.getAbsolutePath())
                         + " " + PORT + " " + shellQuote(SHARED_DIR));

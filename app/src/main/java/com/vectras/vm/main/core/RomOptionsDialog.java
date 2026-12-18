@@ -99,6 +99,7 @@ public class RomOptionsDialog {
                 Intent intent = new Intent();
                 intent.setClass(activity, ExportRomActivity.class);
                 intent.putExtra("POS", position);
+                intent.putExtra("VMID", vmConfig.vmID);
                 activity.startActivity(intent);
                 bottomSheetDialog.cancel();
             });
@@ -109,7 +110,11 @@ public class RomOptionsDialog {
                 progressDialog.show();
 
                 new Thread(() -> {
-                    VmFileManager.removeTemp(activity, vmConfig.vmID);
+                    // Deleting temp of a running VM unlinks its audio/QMP files under
+                    // QEMU: sound dies and the space is not reclaimed until exit.
+                    if (!VMManager.isVMRunning(activity, vmConfig.vmID)) {
+                        VmFileManager.removeTemp(activity, vmConfig.vmID);
+                    }
                     activity.runOnUiThread(() -> {
                         progressDialog.reset();
                         Toast.makeText(activity, activity.getString(R.string.done), Toast.LENGTH_SHORT).show();

@@ -402,26 +402,39 @@ public class VncCanvas extends AppCompatImageView {
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingNewFBSize) {
-							rfb.setFramebufferSize(rw, rh);
-							// - updateFramebufferSize();
-							Log.v(TAG, "rfb.EncodingNewFBSize");
-
-							Point size = new Point();
-							VncCanvasActivity.display.getSize(size);
-							initBitmapData(size.x, size.y);
-							setupScaleMode();
-							handler.post(this::reload);
-							break;
+							// Guest modeset (firmware -> kernel KMS -> desktop). The
+							// DesktopSize rect can be followed by more rects in the
+							// same update, so consume it and continue: breaking out
+							// left unread rects in the stream and desynced the
+							// protocol, and reload() forced a full reconnect on
+							// every resolution change.
+							if (rw > 0 && rh > 0 && rw <= 8192 && rh <= 8192
+									&& (rw != rfb.framebufferWidth || rh != rfb.framebufferHeight)) {
+								Log.i(TAG, "Framebuffer resized to " + rw + "x" + rh);
+								rfb.setFramebufferSize(rw, rh);
+								mouseX = Math.max(0, Math.min(mouseX, rw - 1));
+								mouseY = Math.max(0, Math.min(mouseY, rh - 1));
+								Point size = new Point();
+								VncCanvasActivity.display.getSize(size);
+								initBitmapData(size.x, size.y);
+								setupScaleMode();
+								isNeedWriteFullUpdateRequest = true;
+								reDraw();
+							}
+							continue;
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingXCursor
 								|| rfb.updateRectEncoding == RfbProto.EncodingRichCursor) {
-							// - handleCursorShapeUpdate(rfb.updateRectEncoding,
-							// rx,
-							// ry, rw, rh);
-							Log.v(TAG, "rfb.EncodingCursor");
+							// Cursor shape payloads must be consumed even though the
+							// shape is not rendered locally; skipping the read
+							// desynced the stream on every guest cursor change.
+							long maskBytes = (long) ((rw + 7) / 8) * rh;
+							long payload = rfb.updateRectEncoding == RfbProto.EncodingRichCursor
+									? (long) rw * rh * Math.max(1, bytesPerPixel) + maskBytes
+									: 6 + 2 * maskBytes;
+							rfb.skipFully(payload);
 							continue;
-
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingPointerPos) {
@@ -458,8 +471,11 @@ public class VncCanvas extends AppCompatImageView {
 							handleZlibRect(rx, ry, rw, rh);
 							break;
 						default:
-							Log.e(TAG, "Unknown RFB rectangle encoding " + rfb.updateRectEncoding + " (0x"
-									+ Integer.toHexString(rfb.updateRectEncoding) + ")");
+							// An unknown encoding has an unknown payload length:
+							// continuing would desync the stream silently, so
+							// fail the connection and let the reconnect path run.
+							throw new Exception("Unknown RFB rectangle encoding "
+									+ rfb.updateRectEncoding);
 						}
 
 						rfb.stopTiming();

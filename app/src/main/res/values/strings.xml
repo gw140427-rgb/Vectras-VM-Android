@@ -1111,6 +1111,8 @@ E.g. <b>META</b> for <i>META key</i>, \n
     <string name="virtio_vga" translatable="false">VirtIO VGA</string>
     <string name="ati" translatable="false">ATi</string>
     <string name="bochs" translatable="false">Bochs</string>
+    <string name="virtio_gpu" translatable="false">VirtIO GPU (ARM64)</string>
+    <string name="ramfb" translatable="false">ramfb (ARM64)</string>
 
     <!-- Feature: User Profile -->
 

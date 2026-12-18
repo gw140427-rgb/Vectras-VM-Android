@@ -192,6 +192,22 @@ public class StreamAudio {
                             lastPos += bytesRead;
                         }
                     } else {
+                        // Bound the physical size of the WAV stream: once playback has
+                        // caught up past 64MB, truncate the consumed part away. QEMU
+                        // keeps writing at its own offset, so the next samples land
+                        // after a sparse hole and this reader (which keeps lastPos)
+                        // reads only the new audio; the hole costs no disk blocks.
+                        // Without this the file grows ~691MB per hour of guest audio.
+                        if (lastPos > 64L * 1024 * 1024 && fileSize - lastPos < minBuf) {
+                            try (RandomAccessFile trunc = new RandomAccessFile(filePath, "rw")) {
+                                if (trunc.length() - lastPos < minBuf) {
+                                    trunc.setLength(0);
+                                    Log.d(TAG, "Truncated consumed audio at " + lastPos);
+                                }
+                            } catch (Exception e) {
+                                Log.d(TAG, "audio truncate failed: " + e.getMessage());
+                            }
+                        }
                         Thread.sleep(10);
                     }
                 }

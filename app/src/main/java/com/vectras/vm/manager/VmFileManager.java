@@ -265,12 +265,18 @@ public class VmFileManager {
     }
 
     public static boolean removeTemp(Context context, String vmId, String childFilePath) {
-        return FileUtils.delete(new File(getTempPath(context, vmId, childFilePath))) ||
-                FileUtils.delete(new File(getInternalTempPath(context, vmId, childFilePath)));
+        // Both locations must be cleaned: "delete(a) || delete(b)" short-circuited
+        // (deleting a missing file also returns true), so the internal copy survived
+        // forever and could shadow the real file later.
+        boolean external = FileUtils.delete(new File(getTempPath(context, vmId, childFilePath)));
+        boolean internal = FileUtils.delete(new File(getInternalTempPath(context, vmId, childFilePath)));
+        return external && internal;
     }
 
     public static boolean removeTemp(Context context, String vmId) {
-        return FileUtils.delete(getTempPath(context, vmId)) || FileUtils.delete(getInternalTempPath(context, vmId));
+        boolean external = FileUtils.delete(getTempPath(context, vmId));
+        boolean internal = FileUtils.delete(getInternalTempPath(context, vmId));
+        return external && internal;
     }
 
     public static boolean isConfigFileExists(String vmId) {
@@ -321,10 +327,9 @@ public class VmFileManager {
         return VmFileManager.getTempPath(context, vmId, AUDIO_STREAM_FILE_NAME);
     }
 
-    // Find the location of the audio file if getExternalCacheDir() is null.
+    // The reader must open exactly the file QEMU writes (getAudioRaw). Preferring a
+    // leftover internal-cache copy made playback read a stale file and stay silent.
     public static String findAudioRaw(Context context, String vmId) {
-        String audioFilePath = VmFileManager.getInternalTempPath(context, vmId, AUDIO_STREAM_FILE_NAME);
-        if (FileUtils.isFileExists(audioFilePath)) return audioFilePath;
         return VmFileManager.getAudioRaw(context, vmId);
     }
 

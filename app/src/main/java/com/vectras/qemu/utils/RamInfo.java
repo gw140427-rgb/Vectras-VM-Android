@@ -37,6 +37,14 @@ public class RamInfo {
         return safeLongToInt(memoryMb);
     }
 
+    public static long totalMemoryMb(Activity activity) {
+        ActivityManager activityManager = (ActivityManager) activity.getSystemService(ACTIVITY_SERVICE);
+        if (activityManager == null) return DEFAULT_MEMORY_MB;
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        activityManager.getMemoryInfo(mi);
+        return mi.totalMem / 1048576L;
+    }
+
     public static int vectrasMemory(Activity activity) {
         ActivityManager activityManager = (ActivityManager) activity.getSystemService(ACTIVITY_SERVICE);
         if (activityManager == null) {

@@ -318,7 +318,10 @@ public class VMCreatorActivity extends AppCompatActivity {
             binding.collapsingToolbarLayout.setTitle(getString(R.string.edit));
             created = true;
 
-            DataMainRoms editingConfig = VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
+            String editingVmId = getIntent().getStringExtra("VMID");
+            DataMainRoms editingConfig = (editingVmId != null && !editingVmId.isEmpty())
+                    ? VMManager.getVMConfigById(editingVmId)
+                    : VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
             if (editingConfig == null) {
                 DialogUtils.oneDialog(this,
                         getString(R.string.oops),

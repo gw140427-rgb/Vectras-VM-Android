@@ -89,20 +89,13 @@ public class SplashActivity extends AppCompatActivity {
 
         File jsonFile = new File(AppConfig.maindirpath
                 + "roms-data.json");
-        if (!jsonFile.exists())
-            try {
-
-                if (!jsonFile.exists()) {
-                    jsonFile.createNewFile();
-                }
-
-                FileWriter writer = new FileWriter(jsonFile);
-                writer.write("[]");
-                writer.flush();
-                writer.close();
-            } catch (IOException e) {
-                Log.e(TAG, "Create roms-data.json file failed: ", e);
+        // Only seed a missing/empty list (an empty file is a crashed first create);
+        // an existing list is never touched here. The write itself is atomic.
+        if (!jsonFile.exists() || jsonFile.length() == 0) {
+            if (!FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", "[]")) {
+                Log.e(TAG, "Create roms-data.json file failed");
             }
+        }
 
         //FileInstaller.installFiles(this, true);
     }

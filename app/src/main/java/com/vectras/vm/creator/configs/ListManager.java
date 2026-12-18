@@ -321,6 +321,12 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_vga), "virtio-vga");
         UniversalPickerDialog.putToList(list, context.getString(R.string.bochs), "bochs-display");
         UniversalPickerDialog.putToList(list, context.getString(R.string.ati), "ati-vga");
+        // Appended at the end only: the choice is stored as a list position.
+        // virtio-gpu-pci is the ARM64 virt machine's native GPU (virtio-vga
+        // needs x86 VGA compatibility); ramfb is the simple framebuffer many
+        // ARM64 firmware/guest setups expect.
+        UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_gpu), "virtio-gpu-pci");
+        UniversalPickerDialog.putToList(list, context.getString(R.string.ramfb), "ramfb");
         return list;
     }
 

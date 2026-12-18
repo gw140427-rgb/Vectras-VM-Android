@@ -98,7 +98,10 @@ public class ExportRomActivity extends AppCompatActivity {
         binding.edAuthor.setText(data.getString("author", ""));
         binding.edContent.setText(data.getString("desc", ""));
 
-        current = VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
+        String exportVmId = getIntent().getStringExtra("VMID");
+        current = (exportVmId != null && !exportVmId.isEmpty())
+                ? VMManager.getVMConfigById(exportVmId)
+                : VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
         if (current != null) current.normalizeStrings();
         if (current == null) {
             DialogUtils.oopsDialog(this, getString(R.string.an_error_occurred_and_vm_was_not_modified));

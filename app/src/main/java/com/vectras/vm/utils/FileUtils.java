@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -427,13 +428,64 @@ public class FileUtils {
     }
 
     public static void writeToFile(String data, File file, Context context) {
-        try {
-            FileOutputStream fileOutStream = new FileOutputStream(file);
-            OutputStreamWriter outputWriter = new OutputStreamWriter(fileOutStream);
-            outputWriter.write(data);
-            outputWriter.close();
-        } catch (Exception e) {
-            e.printStackTrace();
+        if (data == null || file == null) return;
+        if (!atomicWrite(file, data.getBytes(StandardCharsets.UTF_8))) {
+            Log.e(TAG, "writeToFile: could not write " + file.getPath());
+        }
+    }
+
+    private static final Object ATOMIC_WRITE_LOCK = new Object();
+
+    /**
+     * Writes a whole file atomically: the content lands in a temp file in the same
+     * directory, is flushed to storage, and is then renamed over the target. A crash or
+     * power loss mid-write therefore leaves either the old or the new content, never a
+     * truncated roms-data.json / rom-data.json that reads back as an empty VM list.
+     * The previous file's permission bits are carried over (snapshot scripts stay
+     * executable). Concurrent writers are serialized so two renames cannot interleave.
+     */
+    public static boolean atomicWrite(File file, byte[] content) {
+        if (file == null || content == null) return false;
+        synchronized (ATOMIC_WRITE_LOCK) {
+            File parent = file.getAbsoluteFile().getParentFile();
+            if (parent == null) return false;
+            if (!parent.exists() && !parent.mkdirs()) return false;
+            if (file.isDirectory()) return false;
+
+            File temp = new File(parent, "." + file.getName() + ".neovm-tmp-" + UUID.randomUUID());
+            File backup = null;
+            try {
+                try (FileOutputStream out = new FileOutputStream(temp)) {
+                    out.write(content);
+                    out.flush();
+                    out.getFD().sync();
+                }
+                if (file.exists()) {
+                    temp.setReadable(file.canRead(), false);
+                    temp.setWritable(file.canWrite(), false);
+                    temp.setExecutable(file.canExecute(), false);
+                }
+                if (temp.renameTo(file)) return true;
+
+                // Some filesystems refuse to rename over an existing file: move the old
+                // file aside first and restore it if the new one cannot land.
+                if (file.exists()) {
+                    backup = new File(parent, "." + file.getName() + ".neovm-bak-" + UUID.randomUUID());
+                    if (!file.renameTo(backup)) return false;
+                }
+                if (!temp.renameTo(file)) {
+                    if (backup != null && backup.exists() && !file.exists()) backup.renameTo(file);
+                    return false;
+                }
+                if (backup != null) delete(backup);
+                return true;
+            } catch (Exception e) {
+                Log.e(TAG, "atomicWrite: " + file.getPath(), e);
+                if (backup != null && backup.exists() && !file.exists()) backup.renameTo(file);
+                return false;
+            } finally {
+                if (temp.exists()) delete(temp);
+            }
         }
     }
 
@@ -943,21 +995,11 @@ public class FileUtils {
     }
 
     public static boolean writeToFile(String folderPath, String fileName, String content) {
+        if (folderPath == null || fileName == null || content == null) return false;
         File vDir = new File(folderPath);
-        if (!vDir.exists()) {
-            if (!vDir.mkdirs()) return false;
-        }
-        File file = new File(folderPath, fileName);
-        FileOutputStream outputStream;
-        try {
-            outputStream = new FileOutputStream(file);
-            outputStream.write(content.getBytes());
-            outputStream.close();
-        } catch (IOException e) {
-            Log.e(TAG, "writeToFile: ", e);
-            return false;
-        }
-        return true;
+        if (!vDir.exists() && !vDir.mkdirs()) return false;
+        return atomicWrite(new File(folderPath, fileName),
+                content.getBytes(StandardCharsets.UTF_8));
     }
 
     /**
