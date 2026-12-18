@@ -1112,8 +1112,8 @@ E.g. <b>META</b> for <i>META key</i>, \n
     <string name="virtio_vga" translatable="false">VirtIO VGA</string>
     <string name="ati" translatable="false">ATi</string>
     <string name="bochs" translatable="false">Bochs</string>
-    <string name="virtio_gpu" translatable="false">VirtIO GPU (virtio-gpu-pci)</string>
-    <string name="ramfb" translatable="false">RAM Framebuffer (ramfb)</string>
+    <string name="virtio_gpu" translatable="false">VirtIO GPU (virtio-gpu-pci, ARM64)</string>
+    <string name="ramfb" translatable="false">RAM Framebuffer (ramfb, ARM64)</string>
 
     <!-- Feature: User Profile -->
 

@@ -33,29 +33,82 @@ public class TarUtils {
     }
 
     public static void decompress(String in, File out) throws IOException {
-        try (TarArchiveInputStream fin = new TarArchiveInputStream(new FileInputStream(in))){
+        // Same limits as isAllowExtract, enforced while writing: validation and
+        // extraction are separate passes over a file that could change in between.
+        final long maxFileSize = 200L * 1024 * 1024;
+        final long maxTotalSize = 4000L * 1024 * 1024;
+        final int maxFileCount = 10_000;
+        long totalSize = 0;
+        int fileCount = 0;
+        File canonicalOut = out.getCanonicalFile();
+        if (!canonicalOut.exists() && !canonicalOut.mkdirs()) {
+            throw new IOException("decompress: cannot create " + canonicalOut);
+        }
+
+        InputStream rawIn = new FileInputStream(in);
+        if (in.endsWith(".tar.gz") || in.endsWith(".tgz")) {
+            rawIn = new GzipCompressorInputStream(rawIn);
+        }
+        try (TarArchiveInputStream fin = new TarArchiveInputStream(new BufferedInputStream(rawIn))) {
             TarArchiveEntry entry;
             while ((entry = fin.getNextTarEntry()) != null) {
+                if (++fileCount > maxFileCount) {
+                    throw new IOException("decompress: too many entries");
+                }
                 if (entry.isDirectory()) {
                     continue;
                 }
 
                 // Every entry is checked here as well; the caller's single up front check does not
                 // protect a second extraction path.
-                if (!isSafePath(entry.getName(), out.getAbsolutePath())) {
+                // Links and device/fifo entries are never materialized here: a symlink
+                // entry followed by a file under it is the classic tar-slip escape.
+                if (!entry.isFile() || entry.isSymbolicLink() || entry.isLink()) {
+                    Log.w(TAG, "decompress: skipped non-file entry " + entry.getName());
+                    continue;
+                }
+                long size = entry.getSize();
+                if (size < 0 || size > maxFileSize || totalSize + size > maxTotalSize) {
+                    throw new IOException("decompress: entry too large: " + entry.getName());
+                }
+                totalSize += size;
+
+                if (!isSafePath(entry.getName(), canonicalOut.getAbsolutePath())) {
                     Log.w(TAG, "decompress: skipped " + entry.getName());
                     continue;
                 }
 
-                File curfile = new File(out, entry.getName());
+                File curfile = new File(canonicalOut, entry.getName());
                 File parent = curfile.getParentFile();
                 if (parent != null && !parent.exists()) {
                     parent.mkdirs();
                 }
+                // Re-check after mkdirs: a pre-existing symlink in the destination
+                // tree must not redirect the write outside it.
+                String parentPath = parent == null ? canonicalOut.getCanonicalPath()
+                        : parent.getCanonicalPath();
+                if (!parentPath.equals(canonicalOut.getCanonicalPath())
+                        && !parentPath.startsWith(canonicalOut.getCanonicalPath() + File.separator)) {
+                    Log.w(TAG, "decompress: skipped symlink escape " + entry.getName());
+                    continue;
+                }
+                if (java.nio.file.Files.isSymbolicLink(curfile.toPath())) {
+                    Log.w(TAG, "decompress: skipped symlink target " + entry.getName());
+                    continue;
+                }
 
-                // The output stream was never closed, so the file stayed locked (descriptor leak).
+                long written = 0;
                 try (FileOutputStream fileOutputStream = new FileOutputStream(curfile)) {
-                    IOUtils.copy(fin, fileOutputStream);
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = fin.read(buffer)) != -1) {
+                        written += n;
+                        if (written > maxFileSize) {
+                            throw new IOException("decompress: entry grew past limit: "
+                                    + entry.getName());
+                        }
+                        fileOutputStream.write(buffer, 0, n);
+                    }
                 }
             }
         }
@@ -124,6 +177,19 @@ public class TarUtils {
             while ((entry = tarIn.getNextEntry()) != null) {
 
                 String name = entry.getName();
+
+                // Only regular files, directories and safe links may be installed.
+                // Device nodes, fifos and setuid/setgid files have no place in a
+                // QEMU bootstrap archive and are a privilege-escalation vector.
+                if (!entry.isFile() && !entry.isDirectory()
+                        && !entry.isSymbolicLink() && !entry.isLink()) {
+                    Log.w(TAG, "Special entry in TAR: " + name);
+                    return false;
+                }
+                if ((entry.getMode() & 06000) != 0) {
+                    Log.w(TAG, "Setuid/setgid entry in TAR: " + name);
+                    return false;
+                }
 
                 if (entry.isSymbolicLink() || entry.isLink()) {
                     if (!isSafeLink(entry, canonicalDestDir)) {

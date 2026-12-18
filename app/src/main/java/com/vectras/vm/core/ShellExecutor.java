@@ -30,7 +30,8 @@ public class ShellExecutor {
         String shellPath = "/system/bin/sh";
 
         Runnable processRunnable = () -> {
-            try (FileWriter logWriter = new FileWriter(logPath, true)) {
+            boolean appendLog = new java.io.File(logPath).length() < 1024 * 1024;
+            try (FileWriter logWriter = new FileWriter(logPath, appendLog)) {
                 ProcessBuilder pb = new ProcessBuilder(shellPath);
                 pb.redirectErrorStream(true);
 

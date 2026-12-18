@@ -105,7 +105,10 @@ public class VmPresets {
         }
 
         config.normalizeStrings();
-        resetCommonFields(config);
+        // Start from common values so switching presets cannot leave the previous
+        // preset's tpm/nvirt/mouse/ssh behind. RECOMMENDED intentionally preserves
+        // the user's other choices, so it is exempt.
+        if (!RECOMMENDED.equals(id)) resetCommonFields(config);
 
         int deviceCores = Math.max(1, new CpuHelper().getCpuCores());
         int deviceMemory = Math.max(512, getDeviceMemoryMb(context));
@@ -181,7 +184,7 @@ public class VmPresets {
             case RECOMMENDED -> {
                 config.cores = positionOfCore(context, config.itemArch.isEmpty()
                         ? MainSettingsManager.getArch(context) : config.itemArch, Math.min(2, deviceCores));
-                config.memory = recommendMemory(deviceMemory);
+                config.memory = Math.min(2048, recommendMemory(deviceMemory));
                 config.nvirt = MainSettingsManager.ARM64_ARCH.equals(config.itemArch.isEmpty()
                         ? MainSettingsManager.getArch(context) : config.itemArch);
                 config.isUseDefaultBios = true;
@@ -236,7 +239,7 @@ public class VmPresets {
      * rounded down to 128 MB and never below 512 MB.
      */
     public static int recommendMemory(int deviceMemory) {
-        int target = (int) (Math.max(512, deviceMemory) * 0.6);
+        int target = (int) (Math.max(512, deviceMemory) * 0.5);
         int rounded = (target / 128) * 128;
         return Math.max(512, rounded);
     }
@@ -250,7 +253,7 @@ public class VmPresets {
 
             android.app.ActivityManager.MemoryInfo memoryInfo = new android.app.ActivityManager.MemoryInfo();
             activityManager.getMemoryInfo(memoryInfo);
-            return (int) (memoryInfo.totalMem / 1048576L);
+            return (int) (memoryInfo.availMem / 1048576L);
         } catch (Exception e) {
             return 2048;
         }

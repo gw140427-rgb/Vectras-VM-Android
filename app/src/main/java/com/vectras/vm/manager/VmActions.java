@@ -11,21 +11,25 @@ import java.io.File;
 
 public class VmActions {
     public static boolean takeScreenshot(Context context, boolean isSaveToGallery) {
-        boolean isSaved = QmpSender.takeScreenshot();
+        return takeScreenshot(context, Config.vmID, isSaveToGallery);
+    }
+
+    public static boolean takeScreenshot(Context context, String vmId, boolean isSaveToGallery) {
+        boolean isSaved = QmpSender.takeScreenshot(vmId);
         if (isSaved) {
             try {
                 if (isSaveToGallery) {
                     Uri imageFile = ImageUtils.saveToGallery(
                             context,
-                            ImageUtils.ppmToBitmap(new File(VmFileManager.findScreenshotPpm(context, Config.vmID))),
+                            ImageUtils.ppmToBitmap(new File(VmFileManager.findScreenshotPpm(context, vmId))),
                             String.valueOf(System.currentTimeMillis())
                     );
 
-                    FileUtils.copyFileFromUri(context, imageFile, VmFileManager.getScreenshotPng(Config.vmID));
+                    FileUtils.copyFileFromUri(context, imageFile, VmFileManager.getScreenshotPng(vmId));
                 } else {
                     ImageUtils.saveBitmapToPNGFile(
-                            ImageUtils.ppmToBitmap(new File(VmFileManager.findScreenshotPpm(context, Config.vmID))),
-                            VmFileManager.getPath(Config.vmID),
+                            ImageUtils.ppmToBitmap(new File(VmFileManager.findScreenshotPpm(context, vmId))),
+                            VmFileManager.getPath(vmId),
                             "screenshot.png"
                     );
                 }
@@ -34,7 +38,7 @@ public class VmActions {
             }
         }
 
-        VmFileManager.removeScreenshotPpm(context, Config.vmID);
+        VmFileManager.removeScreenshotPpm(context, vmId);
 
         return isSaved;
     }

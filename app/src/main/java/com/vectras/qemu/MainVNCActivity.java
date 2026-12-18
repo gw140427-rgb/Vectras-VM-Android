@@ -159,6 +159,9 @@ public class MainVNCActivity extends VncCanvasActivity {
         super.onCreate(b);
 
         getContext = this;
+        firstConnection = false;
+        isConnected = false;
+        isTrying = false;
 
         if (MainSettingsManager.getEdgeToEdgeVnc(this)) {
             UIUtils.edgeToEdge(this);
@@ -1026,7 +1029,7 @@ public class MainVNCActivity extends VncCanvasActivity {
                         binding.lnNosignal.setVisibility(View.GONE);
                         binding.lnConnecting.setVisibility(View.VISIBLE);
                         reconnect();
-                        new Handler(Looper.getMainLooper()).postDelayed(this, 1000);
+                        new Handler(Looper.getMainLooper()).postDelayed(this, 3000);
                     } else if (!isConnected) {
                         isTrying = false;
 
@@ -1034,11 +1037,8 @@ public class MainVNCActivity extends VncCanvasActivity {
                         binding.lnConnecting.setVisibility(View.GONE);
                     } else {
                         if (forceRefeshVNCDisplay && Config.forceRefeshVNCDisplay) {
-                            runOnUiThread(() -> {
-                                startActivity(new Intent(MainVNCActivity.this, MainVNCActivity.class));
-                                overridePendingTransition(0, 0);
-                                finish();
-                            });
+                            isTrying = false;
+                            reconnect(); // singleTask: restarting self would just finish VNC
                         } else {
                             isTrying = false;
                             binding.lnNosignal.setVisibility(View.GONE);

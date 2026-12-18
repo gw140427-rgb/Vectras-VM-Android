@@ -123,6 +123,7 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, "Cortex-A78", "cortex-a78");
         UniversalPickerDialog.putToList(list, "Cortex-A710", "cortex-a710");
         UniversalPickerDialog.putToList(list, "Cortex-X1", "cortex-x1");
+        UniversalPickerDialog.putToList(list, "A64FX", "a64fx");
         return list;
     }
 
@@ -136,6 +137,7 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.g3_cpu), "g3");
         UniversalPickerDialog.putToList(list, context.getString(R.string.g2_cpu_workstation), "604e");
         UniversalPickerDialog.putToList(list, context.getString(R.string.g2_cpu_low_power), "603e");
+        UniversalPickerDialog.putToList(list, "7447 (G4 AltiVec)", "7447");
         return list;
     }
 
@@ -322,7 +324,10 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_vga), "virtio-vga");
         UniversalPickerDialog.putToList(list, context.getString(R.string.bochs), "bochs-display");
         UniversalPickerDialog.putToList(list, context.getString(R.string.ati), "ati-vga");
-        // ARM64/virt devices (appended so previously saved indexes stay valid).
+        // ARM64/virt devices, appended at the end only: the choice is stored as a list
+        // position, so previously saved indexes stay valid. virtio-gpu-pci is the ARM64
+        // virt machine's native GPU (virtio-vga needs x86 VGA compatibility); ramfb is
+        // the simple framebuffer many ARM64 firmware/guest setups expect.
         UniversalPickerDialog.putToList(list, context.getString(R.string.virtio_gpu), "virtio-gpu-pci");
         UniversalPickerDialog.putToList(list, context.getString(R.string.ramfb), "ramfb");
         return list;

@@ -125,17 +125,13 @@ public class SystemMonitorFragment extends Fragment {
                         R.drawable.power_settings_new_24px,
                         true,
                         () -> {
-                            Config.vmID = Config.currentVNCServervmID;
-                            QmpSender.quickShutdown();
+                            QmpSender.quickShutdown(Config.currentVNCServervmID);
                             Config.currentVNCServervmID = "";
                             binding.btStopvmvnc.setVisibility(View.GONE);
                             getQemuInfo();
                         },
-                        () -> {
-                            Config.vmID = Config.currentVNCServervmID;
-                            QmpSender.quickReset();
-                        },
-                        VMManager::pressPowerButton,
+                        () -> QmpSender.quickReset(Config.currentVNCServervmID),
+                        () -> VMManager.pressPowerButton(Config.currentVNCServervmID),
                         null);
             }
         });

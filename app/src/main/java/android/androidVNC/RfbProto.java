@@ -1438,6 +1438,17 @@ public class RfbProto {
     readFully(b, 0, b.length);
   }
 
+  /** Consumes exactly {@code len} bytes (cursor shape payloads we do not render). */
+  public void skipFully(long len) throws IOException {
+    byte[] scratch = new byte[(int) Math.min(8192, Math.max(1, len))];
+    long remaining = len;
+    while (remaining > 0) {
+      int chunk = (int) Math.min(scratch.length, remaining);
+      is.readFully(scratch, 0, chunk);
+      remaining -= chunk;
+    }
+  }
+
   public void readFully(byte b[], int off, int len) throws IOException {
     long before = 0;
     timing = false; // for test

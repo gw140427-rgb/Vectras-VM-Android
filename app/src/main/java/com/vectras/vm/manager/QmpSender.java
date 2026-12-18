@@ -28,7 +28,7 @@ public class QmpSender {
     public static final String DEFAULT_OPTICAL_DISC_1_ID = "ide1-cd0";
     public static final String DEFAULT_OPTICAL_DISC_2_ID = "ide2-cd0";
     public static final String DEFAULT_SECONDARY_OPTICAL_DISC_1_ID = "ide0-cd1";
-    public static final String DEFAULT_SECONDARY_OPTICAL_DISC_2_ID = "ide1-cd0";
+    public static final String DEFAULT_SECONDARY_OPTICAL_DISC_2_ID = "ide1-cd1";
     public static final String DEFAULT_FLOPPY_DISK_0_ID = "floppy0";
     public static final String DEFAULT_FLOPPY_DISK_1_ID = "floppy1";
     public static final String DEFAULT_MEMORY_CARD_ID = "sd0";
@@ -36,7 +36,9 @@ public class QmpSender {
     public static boolean isShowErrorDialog = true;
 
     public static String send(String command) {
-        return send(command, null);
+        // Snapshot the selected VM now: resolving Config.vmID later (async callers)
+        // could deliver the command to a different VM after a switch.
+        return send(command, Config.vmID);
     }
 
     /**
@@ -150,47 +152,91 @@ public class QmpSender {
     }
 
     public static void quickShutdown() {
-        new Thread(() -> shutdown()).start();
+        quickShutdown(Config.vmID);
+    }
+
+    public static void quickShutdown(String vmId) {
+        new Thread(() -> shutdown(vmId)).start();
     }
 
     public static String shutdown() {
-        return send("quit");
+        return shutdown(Config.vmID);
+    }
+
+    public static String shutdown(String vmId) {
+        return send("quit", vmId);
     }
 
     public static void quickReset() {
-        new Thread(() -> reset()).start();
+        quickReset(Config.vmID);
+    }
+
+    public static void quickReset(String vmId) {
+        new Thread(() -> reset(vmId)).start();
     }
 
     public static String reset() {
-        return send("system_reset");
+        return reset(Config.vmID);
+    }
+
+    public static String reset(String vmId) {
+        return send("system_reset", vmId);
     }
 
     public static void quickPause() {
-        new Thread(() -> pause()).start();
+        quickPause(Config.vmID);
+    }
+
+    public static void quickPause(String vmId) {
+        new Thread(() -> pause(vmId)).start();
     }
 
     public static String pause() {
-        return send("stop");
+        return pause(Config.vmID);
+    }
+
+    public static String pause(String vmId) {
+        return send("stop", vmId);
     }
 
     public static void quickResume() {
-        new Thread(() -> resume()).start();
+        quickResume(Config.vmID);
+    }
+
+    public static void quickResume(String vmId) {
+        new Thread(() -> resume(vmId)).start();
     }
 
     public static String resume() {
-        return send("cont");
+        return resume(Config.vmID);
+    }
+
+    public static String resume(String vmId) {
+        return send("cont", vmId);
     }
 
     public static void quickMigrate() {
-        new Thread(() -> migrate()).start();
+        quickMigrate(Config.vmID);
+    }
+
+    public static void quickMigrate(String vmId) {
+        new Thread(() -> migrate(vmId)).start();
     }
 
     public static String migrate() {
-        return send("migrate " + quoteMonitorArgument("exec:cat > " + VmFileManager.getSnapshotBin(Config.vmID)));
+        return migrate(Config.vmID);
+    }
+
+    public static String migrate(String vmId) {
+        return send("migrate " + quoteMonitorArgument("exec:cat > " + VmFileManager.getSnapshotBin(vmId)), vmId);
     }
 
     public static boolean takeScreenshot() {
-        return isSuccess(send("screendump " + quoteMonitorArgument(VmFileManager.getScreenshotPpm(VectrasApp.getContext(), Config.vmID))));
+        return takeScreenshot(Config.vmID);
+    }
+
+    public static boolean takeScreenshot(String vmId) {
+        return isSuccess(send("screendump " + quoteMonitorArgument(VmFileManager.getScreenshotPpm(VectrasApp.getContext(), vmId)), vmId));
     }
 
     public static String getAllDevice() {

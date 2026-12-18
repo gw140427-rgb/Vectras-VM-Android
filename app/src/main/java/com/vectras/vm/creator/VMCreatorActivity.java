@@ -318,7 +318,10 @@ public class VMCreatorActivity extends AppCompatActivity {
             binding.collapsingToolbarLayout.setTitle(getString(R.string.edit));
             created = true;
 
-            DataMainRoms editingConfig = VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
+            String editingVmId = getIntent().getStringExtra("VMID");
+            DataMainRoms editingConfig = (editingVmId != null && !editingVmId.isEmpty())
+                    ? VMManager.getVMConfigById(editingVmId)
+                    : VMManager.getVMConfig(getIntent().getIntExtra("POS", 0));
             if (editingConfig == null) {
                 DialogUtils.oneDialog(this,
                         getString(R.string.oops),
@@ -650,6 +653,7 @@ public class VMCreatorActivity extends AppCompatActivity {
             if (current.cores >= listCpuCores.size())
                 current.cores = listCpuCores.size() - 1;
 
+            thumbnailPath = "";
             if (current.itemIcon != null && !current.itemIcon.isEmpty()) {
                 thumbnailPath = (current.itemIcon.contains("/") ? current.itemIcon : VmFileManager.getPath(vmID, current.itemIcon));
                 updateThumbnailViewer("");
@@ -686,9 +690,9 @@ public class VMCreatorActivity extends AppCompatActivity {
 
         switch (currentArch) {
             case MainSettingsManager.X86_64_ARCH ->
-                    current.cores = VMCreatorSelector.getCpuCorePosition(currentArch, Math.max(1, new CpuHelper().getCpuCores() - 1));
+                    current.cores = VMCreatorSelector.getCpuCorePosition(currentArch, 2);
             case MainSettingsManager.ARM64_ARCH -> {
-                current.cores = Math.min(2, VMCreatorSelector.getCpuCorePosition(new CpuHelper().getCpuCores() - 1));
+                current.cores = VMCreatorSelector.getCpuCorePosition(currentArch, 2);
                 current.nvirt = true;
             }
             case MainSettingsManager.PPC_ARCH -> current.cores = 0;
@@ -861,7 +865,7 @@ public class VMCreatorActivity extends AppCompatActivity {
         current.itemIcon = thumbnailPath;
 
 
-        current.qmpPort = 8080;
+        if (current.qmpPort <= 0) current.qmpPort = 8080;
     }
 
     private void handleThumbnail(Uri uri) {

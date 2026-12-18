@@ -19,6 +19,7 @@ import com.vectras.vm.manager.SnapshotManager;
 import com.vectras.vm.manager.SshManager;
 import com.vectras.vm.manager.TpmManager;
 import com.vectras.vm.manager.VmFileManager;
+import com.vectras.vm.manager.VmListManager;
 import com.vectras.vm.manager.WifiCardEmulatorManager;
 import com.vectras.vm.settings.ItemSettingsSelector;
 import com.vectras.vm.settings.SettingsData;
@@ -48,6 +49,59 @@ public class StartVM {
      */
     private static String pendingBootSnapshotVmId;
     private static String pendingBootSnapshotTag;
+
+
+    /**
+     * Detects a disk image format so QEMU never has to probe it. Probing a writable
+     * image is both a security risk (a crafted raw image can be misread as qcow2 with
+     * a backing file) and a correctness one. Magic bytes win over the extension;
+     * anything unrecognized is raw, which is what .img/.iso/floppy images are.
+     */
+    static String diskFormat(String path) {
+        if (path == null || path.isEmpty()) return "raw";
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        try (java.io.FileInputStream in = new java.io.FileInputStream(path)) {
+            byte[] head = new byte[512];
+            int read = 0;
+            while (read < head.length) {
+                int n = in.read(head, read, head.length - read);
+                if (n < 0) break;
+                read += n;
+            }
+            if (read >= 4 && head[0] == 'Q' && head[1] == 'F' && head[2] == 'I'
+                    && head[3] == (byte) 0xFB) {
+                return lower.endsWith(".qcow") ? "qcow" : "qcow2";
+            }
+            if (read >= 8 && new String(head, 0, 8, StandardCharsets.US_ASCII).equals("vhdxfile")) {
+                return "vhdx";
+            }
+            if (read >= 4 && new String(head, 0, 4, StandardCharsets.US_ASCII).equals("KDMV")) {
+                return "vmdk";
+            }
+            if (read >= 21 && new String(head, 0, 21, StandardCharsets.US_ASCII)
+                    .startsWith("# Disk DescriptorFile")) {
+                return "vmdk";
+            }
+            if (read >= 68 && head[64] == 0x7F && head[65] == 0x10
+                    && head[66] == (byte) 0xDA && head[67] == (byte) 0xBE) {
+                return "vdi";
+            }
+            if (read >= 8 && new String(head, 0, 8, StandardCharsets.US_ASCII).equals("conectix")) {
+                return "vpc";
+            }
+        } catch (Exception e) {
+            Log.w("StartVM", "diskFormat: cannot read " + path + ", using extension");
+        }
+        if (lower.endsWith(".qcow2")) return "qcow2";
+        if (lower.endsWith(".qcow")) return "qcow";
+        if (lower.endsWith(".vmdk")) return "vmdk";
+        if (lower.endsWith(".vdi")) return "vdi";
+        if (lower.endsWith(".vhdx")) return "vhdx";
+        if (lower.endsWith(".vhd") || lower.endsWith(".vpc")) return "vpc";
+        if (lower.endsWith(".dmg")) return "dmg";
+        if (lower.endsWith(".parallels") || lower.endsWith(".hdd")) return "parallels";
+        return "raw";
+    }
 
     public static String env(Activity activity, DataMainRoms vmData) {
         if (VMManager.isVMRunning(activity, vmData.vmID)) return "";
@@ -147,8 +201,22 @@ public class StartVM {
             int cores = parseIntOrDefault(selectorValue(VMCreatorSelector.getCpuCore(MainSettingsManager.getArch(activity), vmConfigs.cores)), 1);
             int threads = Math.max(1, vmConfigs.threads + 1);
 
-            if (cores * threads > cpuHelper.getCpuThreads()) {
-                cpuParams += " -smp sockets=1,cores=" + cpuHelper.getCpuCores() + ",threads=1";
+            // Concurrent VMs share the host: subtract the vCPUs other running VMs
+            // already claim so the sum cannot oversubscribe the phone.
+            int otherVcpus = 0;
+            for (DataMainRoms other : VmListManager.getAllVm(activity)) {
+                if (other == null || other.vmID == null || other.vmID.equals(vmConfigs.vmID)) continue;
+                if (VMManager.isVMRunning(other.vmID)) {
+                    int otherCores = parseIntOrDefault(
+                            selectorValue(VMCreatorSelector.getCpuCore(
+                                    MainSettingsManager.getArch(activity), other.cores)), 1);
+                    otherVcpus += Math.max(1, otherCores) * Math.max(1, other.threads + 1);
+                }
+            }
+            int vcpuBudget = Math.max(1, cpuHelper.getCpuThreads() - otherVcpus);
+
+            if ((long) cores * threads > vcpuBudget) {
+                cpuParams += " -smp sockets=1,cores=" + Math.max(1, Math.min(cpuHelper.getCpuCores(), vcpuBudget)) + ",threads=1";
             } else {
                 cpuParams += " -smp sockets=1,cores=" + cores + ",threads=" + threads;
             }
@@ -160,11 +228,24 @@ public class StartVM {
         String memoryParams = "";
         if (!ParamManager.hasMemory(extraParams)) {
             memoryParams = "-m ";
-            if (vmConfigs.memory > 0) {
-                memoryParams += vmConfigs.memory;
-            } else {
-                memoryParams += (int) (RamInfo.vectrasMemory(activity) / 100 * 80);
+            int availMb = (int) Math.max(512, RamInfo.vectrasMemory(activity) * 0.7);
+            // Guest RAM is only touched lazily, so availMem alone does not bound the
+            // sum of concurrent VMs. Cap this VM so configured RAM of all running
+            // VMs stays within 70% of total RAM.
+            long otherRamMb = 0;
+            for (DataMainRoms other : VmListManager.getAllVm(activity)) {
+                if (other == null || other.vmID == null || other.vmID.equals(vmConfigs.vmID)) continue;
+                if (VMManager.isVMRunning(other.vmID)) {
+                    otherRamMb += other.memory > 0 ? other.memory : 1024;
+                }
             }
+            long budgetMb = (long) (RamInfo.totalMemoryMb(activity) * 0.7) - otherRamMb;
+            int capMb = (int) Math.max(128, Math.min(availMb, budgetMb));
+            if (otherRamMb > 0) {
+                Log.d("StartVM.env", "concurrent VM RAM guard: others=" + otherRamMb
+                        + "MB cap=" + capMb + "MB");
+            }
+            memoryParams += vmConfigs.memory > 0 ? Math.min(vmConfigs.memory, capMb) : Math.min(1024, capMb);
         }
 
         String mouse = selectorValue(VMCreatorSelector.getMouse(activity, vmData.mouse));
@@ -211,7 +292,7 @@ public class StartVM {
                     audioDevId +
                     " -audiodev wav,id=" +
                     audioDevId +
-                    ",out.frequency=48000,path=" +
+                    ",out.frequency=48000,out.channels=2,out.format=s16,path=" +
                     qemuValue(VmFileManager.getAudioRaw(VectrasApp.getContext(), vmConfigs.vmID));
         }
 
@@ -267,19 +348,22 @@ public class StartVM {
             boolean mainDiskOnIde = false;
             if (img != null && !img.isEmpty()) {
                 if (ifType.isEmpty()) {
-                    hdd0 = "-hda";
-                    hdd0 += " " + shellQuote(img);
+                    hdd0 = "-drive";
+                    hdd0 += " media=disk,if=ide,index=0,format=" + diskFormat(img);
+                    hdd0 += ",file=" + qemuValue(img);
                     mainDiskOnIde = true;
                 } else {
                     hdd0 = "-drive";
                     hdd0 += " media=disk";
                     hdd0 += ",if=" + ifType;
+                    hdd0 += ",format=" + diskFormat(img);
                     hdd0 += ",file=" + qemuValue(img);
                     mainDiskOnIde = ifType.equals("ide");
 
                     if ((MainSettingsManager.getArch(activity).equals("ARM64") && ifType.equals("ide")) || MainSettingsManager.getArch(activity).equals("PPC")) {
                         hdd0 = "-drive";
                         hdd0 += " media=disk";
+                        hdd0 += ",format=" + diskFormat(img);
                         hdd0 += ",file=" + qemuValue(img);
                         mainDiskOnIde = true;
                     }
@@ -291,6 +375,7 @@ public class StartVM {
                 hdd0 = "-drive";
                 hdd0 += " media=disk";
                 hdd0 += ",index=" + (mainDiskOnIde ? 1 : 0);
+                hdd0 += ",format=" + diskFormat(vmConfigs.hd1);
                 hdd0 += ",file=" + qemuValue(vmConfigs.hd1);
 
                 params.add(hdd0);
@@ -307,15 +392,17 @@ public class StartVM {
                     cdrom += " -device";
                     cdrom += " usb-storage,bus=usbopticaldiscreader0.0,drive=cdromdrive0";
                     cdrom += " -drive";
-                    cdrom += " if=none,id=cdromdrive0,format=raw,media=cdrom,file=" + qemuValue(vmConfigs.imgCdrom);
+                    cdrom += " if=none,id=cdromdrive0,format=" + diskFormat(vmConfigs.imgCdrom) + ",media=cdrom,file=" + qemuValue(vmConfigs.imgCdrom);
                 } else {
                     if (!finalextra.contains("-cdrom ")) {
-                        cdrom = "-cdrom";
-                        cdrom += " " + shellQuote(vmConfigs.imgCdrom);
+                        cdrom = "-drive";
+                        cdrom += " media=cdrom,index=2,format=" + diskFormat(vmConfigs.imgCdrom);
+                        cdrom += ",file=" + qemuValue(vmConfigs.imgCdrom);
                         nextCdromIndex = 3;
                     } else if (nextCdromIndex <= 3) {
                         cdrom = "-drive";
                         cdrom += " media=cdrom,index=" + nextCdromIndex++;
+                        cdrom += ",format=" + diskFormat(vmConfigs.imgCdrom);
                         cdrom += ",file=" + qemuValue(vmConfigs.imgCdrom);
                     } else {
                         Log.w("StartVM.env", "No free IDE slot for the first CD-ROM, skipping it.");
@@ -334,10 +421,11 @@ public class StartVM {
                     cdromParams += " -device";
                     cdromParams += " usb-storage,bus=" + controllerId + ".0,drive=cdromdrive1";
                     cdromParams += " -drive";
-                    cdromParams += " if=none,id=cdromdrive1,format=raw,media=cdrom,file=" + qemuValue(vmConfigs.cdrom1);
+                    cdromParams += " if=none,id=cdromdrive1,format=" + diskFormat(vmConfigs.cdrom1) + ",media=cdrom,file=" + qemuValue(vmConfigs.cdrom1);
                 } else if (nextCdromIndex <= 3) {
                     cdromParams = "-drive";
                     cdromParams += " media=cdrom,index=" + nextCdromIndex++;
+                    cdromParams += ",format=" + diskFormat(vmConfigs.cdrom1);
                     cdromParams += ",file=" + qemuValue(vmConfigs.cdrom1);
                 } else {
                     cdromParams = "";
@@ -347,11 +435,11 @@ public class StartVM {
             }
 
             if (notEmpty(vmConfigs.fda) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,index=0,file=" + qemuValue(vmConfigs.fda));
+                params.add("-drive if=floppy,index=0,format=" + diskFormat(vmConfigs.fda) + ",file=" + qemuValue(vmConfigs.fda));
             }
 
             if (notEmpty(vmConfigs.fdb) && !MainSettingsManager.getArch(activity).equals("ARM64")) {
-                params.add("-drive if=floppy,index=1,file=" + qemuValue(vmConfigs.fdb));
+                params.add("-drive if=floppy,index=1,format=" + diskFormat(vmConfigs.fdb) + ",file=" + qemuValue(vmConfigs.fdb));
             }
 
             if (vmConfigs.sharedFolder) {

@@ -248,14 +248,12 @@ public class SetupFeatureCore {
         if (!rootDir.exists()) if(!rootDir.mkdir()) Log.e(TAG, "extractSystemFiles: Unable to create folder " + filesDir + "/distro/root");
 
         File resolv = new File(filesDir + "/distro/etc/resolv.conf");
-        if(!Objects.requireNonNull(resolv.getParentFile()).mkdirs()) Log.e(TAG, "extractSystemFiles: Unable to add DNS.");
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(resolv))) {
-            writer.write("nameserver 1.1.1.1\n");
-            writer.write("nameserver 1.0.0.1\n");
-            writer.write("nameserver 8.8.8.8\n");
-            writer.write("nameserver 8.8.4.4\n");
-        } catch (IOException e) {
-            Log.e(TAG, "extractSystemFiles: resolv: ", e);
+        if (!FileUtils.atomicWrite(resolv,
+                ("nameserver 1.1.1.1\n"
+                        + "nameserver 1.0.0.1\n"
+                        + "nameserver 8.8.8.8\n"
+                        + "nameserver 8.8.4.4\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            Log.e(TAG, "extractSystemFiles: resolv: atomic write failed");
         }
     }
 

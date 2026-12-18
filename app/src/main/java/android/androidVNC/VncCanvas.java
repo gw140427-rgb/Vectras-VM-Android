@@ -94,7 +94,7 @@ public class VncCanvas extends AppCompatImageView {
 	AbstractBitmapData bitmapData;
 	public Handler handler = new Handler();
 	// VNC Encoding parameters
-	private boolean useCopyRect = false; // TODO CopyRect is not working
+	private boolean useCopyRect = true; // TODO CopyRect is not working
 	private int preferredEncoding = -1;
 	// Unimplemented VNC encoding parameters
 	private boolean requestCursorUpdates = false;
@@ -374,6 +374,10 @@ public class VncCanvas extends AppCompatImageView {
 	public void processNormalProtocol(final Context context, ProgressDialog pd, final Runnable setModes)
 			throws Exception {
 		try {
+			// Advertise encodings (incl. DesktopSize) before the first update
+			// request: a guest modeset before the first frame otherwise arrives
+			// unannounced and can trip the rect-too-large guard.
+			setEncodings(true);
 			bitmapData.writeFullUpdateRequest(false);
 
 			handler.post(setModes);
@@ -402,26 +406,39 @@ public class VncCanvas extends AppCompatImageView {
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingNewFBSize) {
-							rfb.setFramebufferSize(rw, rh);
-							// - updateFramebufferSize();
-							Log.v(TAG, "rfb.EncodingNewFBSize");
-
-							Point size = new Point();
-							VncCanvasActivity.display.getSize(size);
-							initBitmapData(size.x, size.y);
-							setupScaleMode();
-							handler.post(this::reload);
-							break;
+							// Guest modeset (firmware -> kernel KMS -> desktop). The
+							// DesktopSize rect can be followed by more rects in the
+							// same update, so consume it and continue: breaking out
+							// left unread rects in the stream and desynced the
+							// protocol, and reload() forced a full reconnect on
+							// every resolution change.
+							if (rw > 0 && rh > 0 && rw <= 8192 && rh <= 8192
+									&& (rw != rfb.framebufferWidth || rh != rfb.framebufferHeight)) {
+								Log.i(TAG, "Framebuffer resized to " + rw + "x" + rh);
+								rfb.setFramebufferSize(rw, rh);
+								mouseX = Math.max(0, Math.min(mouseX, rw - 1));
+								mouseY = Math.max(0, Math.min(mouseY, rh - 1));
+								Point size = new Point();
+								VncCanvasActivity.display.getSize(size);
+								initBitmapData(size.x, size.y);
+								setupScaleMode();
+								isNeedWriteFullUpdateRequest = true;
+								reDraw();
+							}
+							continue;
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingXCursor
 								|| rfb.updateRectEncoding == RfbProto.EncodingRichCursor) {
-							// - handleCursorShapeUpdate(rfb.updateRectEncoding,
-							// rx,
-							// ry, rw, rh);
-							Log.v(TAG, "rfb.EncodingCursor");
+							// Cursor shape payloads must be consumed even though the
+							// shape is not rendered locally; skipping the read
+							// desynced the stream on every guest cursor change.
+							long maskBytes = (long) ((rw + 7) / 8) * rh;
+							long payload = rfb.updateRectEncoding == RfbProto.EncodingRichCursor
+									? (long) rw * rh * Math.max(1, bytesPerPixel) + maskBytes
+									: 6 + 2 * maskBytes;
+							rfb.skipFully(payload);
 							continue;
-
 						}
 
 						if (rfb.updateRectEncoding == RfbProto.EncodingPointerPos) {
@@ -458,8 +475,11 @@ public class VncCanvas extends AppCompatImageView {
 							handleZlibRect(rx, ry, rw, rh);
 							break;
 						default:
-							Log.e(TAG, "Unknown RFB rectangle encoding " + rfb.updateRectEncoding + " (0x"
-									+ Integer.toHexString(rfb.updateRectEncoding) + ")");
+							// An unknown encoding has an unknown payload length:
+							// continuing would desync the stream silently, so
+							// fail the connection and let the reconnect path run.
+							throw new Exception("Unknown RFB rectangle encoding "
+									+ rfb.updateRectEncoding);
 						}
 
 						rfb.stopTiming();
@@ -498,7 +518,7 @@ public class VncCanvas extends AppCompatImageView {
 				case RfbProto.ServerCutText:
 					String s = rfb.readServerCutText();
 					if (s != null && !s.isEmpty()) {
-                        Log.e(TAG, "processNormalProtocol: " + s);
+                        // clipboard contents are private: do not log
 					}
 					break;
 
@@ -506,7 +526,7 @@ public class VncCanvas extends AppCompatImageView {
 					// UltraVNC extension
 					String msg = rfb.readTextChatMsg();
 					if (msg != null && !msg.isEmpty()) {
-                        Log.e(TAG, "processNormalProtocol: " + msg);
+                        // chat contents are private: do not log
 					}
 					break;
 
@@ -805,6 +825,7 @@ public class VncCanvas extends AppCompatImageView {
 
 	private void reDraw() {
 		if (repaintsEnabled) {
+			handler.removeCallbacks(reDraw);
 			handler.post(reDraw);
 		}
 	}
@@ -1547,7 +1568,7 @@ public class VncCanvas extends AppCompatImageView {
 		// Source Coordinates
 		int leftSrc = rfb.copyRectSrcX;
 		int topSrc = rfb.copyRectSrcY;
-		int rightSrc = topSrc + w;
+		int rightSrc = leftSrc + w;
 		int bottomSrc = topSrc + h;
 
 		// Change

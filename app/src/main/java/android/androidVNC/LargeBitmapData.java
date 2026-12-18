@@ -115,8 +115,14 @@ class LargeBitmapData extends AbstractBitmapData {
 	 */
 	@Override
 	void copyRect(Rect src, Rect dest, Paint paint) {
-		// TODO copy rect working?
-		throw new RuntimeException( "copyrect Not implemented");
+		int w = Math.min(src.width(), dest.width());
+		int h = Math.min(src.height(), dest.height());
+		if (w <= 0 || h <= 0 || bitmapPixels == null) return;
+		int[] tmp = new int[w * h];
+		for (int row = 0; row < h; row++)
+			System.arraycopy(bitmapPixels, offset(src.left, src.top + row), tmp, row * w, w);
+		for (int row = 0; row < h; row++)
+			System.arraycopy(tmp, row * w, bitmapPixels, offset(dest.left, dest.top + row), w);
 	}
 
 	/* (non-Javadoc)

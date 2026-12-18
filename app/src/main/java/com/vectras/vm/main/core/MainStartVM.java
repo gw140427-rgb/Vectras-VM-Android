@@ -406,9 +406,10 @@ public class MainStartVM {
 
         String cleanUpCommand = " && echo '" + TAG_FINISHED_WITHOUT_ERROR + "'"
                 + "\nrm -rf " + shellQuote(Config.getCacheVMPath(vmID))
+                + "\nrm -f " + shellQuote(VmFileManager.getAudioRaw(context, vmID))
                 + "\nrm -f " + shellQuote(StartVM.getVncSecretFilePath(context));
 
-        String commandToRun = VMManager.addAudioDevWav(vmID, env);
+        String commandToRun = env; // StartVM already wires audiodev; adding another duplicates it
         if (xtermLogFilePath != null) {
             String logFilePath = xtermLogFilePath;
             xtermLogFilePath = null;
@@ -479,7 +480,7 @@ public class MainStartVM {
                                 String loadMigrateResponse = VMManager.loadMigrate(vmID);
                                 Log.d(TAG, "loadMigrateResponse: " + loadMigrateResponse);
 
-                                Boolean[] result = VMManager.getMigrateStatus();
+                                Boolean[] result = VMManager.getMigrateStatus(vmID);
                                 long migrateDeadline = System.currentTimeMillis() + MIGRATE_TIMEOUT_MS;
 
                                 while (!Boolean.TRUE.equals(result[0]) && !Boolean.TRUE.equals(result[1])
@@ -491,13 +492,13 @@ public class MainStartVM {
                                         break;
                                     }
 
-                                    result = VMManager.getMigrateStatus();
+                                    result = VMManager.getMigrateStatus(vmID);
                                 }
 
                                 if (Boolean.TRUE.equals(result[0])) {
                                     VMManager.deleteMigrate(vmID);
                                 } else {
-                                    QmpSender.quickShutdown();
+                                    QmpSender.quickShutdown(vmID);
                                     if (activity == null) {
                                         dismissDialog();
                                         if (callback != null) callback.onError(ERROR_RESUME, "");
@@ -540,7 +541,7 @@ public class MainStartVM {
                                     activity.runOnUiThread(() -> currentDialog.setStatus(R.string.booting_up));
                             }
 
-                            QmpSender.resume();
+                            QmpSender.resume(vmID);
 
                             if (MainSettingsManager.getVmUi(context).equals("VNC")) {
                                 if (MainSettingsManager.getVncExternal(context)) {

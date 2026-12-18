@@ -127,7 +127,44 @@ public class VMManager {
         return false;
     }
 
-    public static boolean addToVMList(String vmConfigJson, String vmID) {
+
+    private static boolean listContainsVmId(ArrayList<HashMap<String, Object>> vmList, String vmId) {
+        if (vmList == null || vmId == null || vmId.isEmpty()) return false;
+        for (HashMap<String, Object> item : vmList) {
+            if (item != null && item.get("vmID") != null
+                    && vmId.equals(item.get("vmID").toString())) return true;
+        }
+        return false;
+    }
+
+    private static boolean listContainsVmIdData(ArrayList<DataMainRoms> vmList, String vmId) {
+        if (vmList == null || vmId == null || vmId.isEmpty()) return false;
+        for (DataMainRoms item : vmList) {
+            if (item != null && vmId.equals(item.vmID)) return true;
+        }
+        return false;
+    }
+
+    /** Current index of a VM in the stored list, or -1. Identity is the vmID, never a
+     *  remembered position: the list can change while a dialog or editor is open. */
+    public static int indexOfVmId(String vmId) {
+        if (vmId == null || vmId.isEmpty()) return -1;
+        try {
+            JsonArray arr = JsonParser.parseString(FileUtils.readAFile(AppConfig.romsdatajson)).getAsJsonArray();
+            for (int i = 0; i < arr.size(); i++) {
+                if (arr.get(i).isJsonObject()) {
+                    JsonObject obj = arr.get(i).getAsJsonObject();
+                    if (obj.has("vmID") && !obj.get("vmID").isJsonNull()
+                            && vmId.equals(obj.get("vmID").getAsString())) return i;
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "indexOfVmId: unreadable VM list", e);
+        }
+        return -1;
+    }
+
+    public static synchronized boolean addToVMList(String vmConfigJson, String vmID) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson) || !JSONUtils.isValidFromString(vmConfigJson))
             return false;
@@ -145,12 +182,20 @@ public class VMManager {
             vmConfigMap.put("vmID", generatedVMId);
         }
 
+        String newVmId = vmConfigMap.get("vmID") == null ? "" : vmConfigMap.get("vmID").toString();
+        if (newVmId.isEmpty() || listContainsVmId(vmList, newVmId)) {
+            // Two list entries with one vmID share one folder, QMP socket and temp dir:
+            // deleting or starting one corrupts the other. Refuse the duplicate add.
+            Log.e(TAG, "addToVMList: duplicate or empty vmID refused: " + newVmId);
+            return false;
+        }
+
         vmList.add(0, vmConfigMap);
         return writeToVMList(new Gson().toJson(vmList)) &&
-                writeToVMConfig(Objects.requireNonNull(vmConfigMap.get("vmID")).toString(), new Gson().toJson(vmConfigMap));
+                writeToVMConfig(newVmId, new Gson().toJson(vmConfigMap));
     }
 
-    public static boolean addToVMList(DataMainRoms vmConfig, String vmID) {
+    public static synchronized boolean addToVMList(DataMainRoms vmConfig, String vmID) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson)) return false;
 
@@ -164,12 +209,18 @@ public class VMManager {
             vmConfig.vmID = generatedVMId;
         }
 
+        if (vmConfig.vmID == null || vmConfig.vmID.isEmpty()
+                || listContainsVmIdData(vmList, vmConfig.vmID)) {
+            Log.e(TAG, "addToVMList: duplicate or empty vmID refused: " + vmConfig.vmID);
+            return false;
+        }
+
         vmList.add(0, vmConfig);
         return writeToVMList(new Gson().toJson(vmList)) &&
                 writeToVMConfig(vmConfig.vmID, new Gson().toJson(vmConfig));
     }
 
-    public static boolean addToVMList(HashMap<String, Object> vmConfigMap, String vmID) {
+    public static synchronized boolean addToVMList(HashMap<String, Object> vmConfigMap, String vmID) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson)) return false;
 
@@ -183,12 +234,20 @@ public class VMManager {
             vmConfigMap.put("vmID", generatedVMId);
         }
 
+        String newVmId = vmConfigMap.get("vmID") == null ? "" : vmConfigMap.get("vmID").toString();
+        if (newVmId.isEmpty() || listContainsVmId(vmList, newVmId)) {
+            // Two list entries with one vmID share one folder, QMP socket and temp dir:
+            // deleting or starting one corrupts the other. Refuse the duplicate add.
+            Log.e(TAG, "addToVMList: duplicate or empty vmID refused: " + newVmId);
+            return false;
+        }
+
         vmList.add(0, vmConfigMap);
         return writeToVMList(new Gson().toJson(vmList)) &&
-                writeToVMConfig(Objects.requireNonNull(vmConfigMap.get("vmID")).toString(), new Gson().toJson(vmConfigMap));
+                writeToVMConfig(newVmId, new Gson().toJson(vmConfigMap));
     }
 
-    public static boolean replaceToVMList(int postion, String vmId, String vmConfigJson) {
+    public static synchronized boolean replaceToVMList(int postion, String vmId, String vmConfigJson) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson) || !JSONUtils.isValidFromString(vmConfigJson))
             return false;
@@ -202,10 +261,16 @@ public class VMManager {
         HashMap<String, Object> vmConfigMap = new Gson().fromJson(vmConfigJson, new TypeToken<HashMap<String, Object>>() {
         }.getType());
 
-        if (postion == -1) {
+        String targetVmId = !vmId.isEmpty() ? vmId
+                : (vmConfigMap.get("vmID") == null ? "" : vmConfigMap.get("vmID").toString());
+        boolean positionMatches = postion >= 0 && postion < vmList.size()
+                && (targetVmId.isEmpty()
+                || targetVmId.equals(String.valueOf(vmList.get(postion).get("vmID"))));
+        if (!positionMatches) {
+            finalPosition = -1;
             for (int _repeat = 0; _repeat < vmList.size(); _repeat++) {
-                if (vmList.get(_repeat).containsKey("vmID")
-                        && ((!vmId.isEmpty() && Objects.requireNonNull(vmList.get(_repeat).get("vmID")).toString().equals(vmId)) || Objects.requireNonNull(vmList.get(_repeat).get("vmID")).toString().equals(Objects.requireNonNull(vmConfigMap.get("vmID")).toString()))) {
+                if (vmList.get(_repeat) != null
+                        && targetVmId.equals(String.valueOf(vmList.get(_repeat).get("vmID")))) {
                     finalPosition = _repeat;
                     break;
                 }
@@ -222,7 +287,7 @@ public class VMManager {
                 writeToVMConfig(Objects.requireNonNull(vmConfigMap.get("vmID")).toString(), new Gson().toJson(vmConfigMap));
     }
 
-    public static boolean replaceToVMList(int position, String vmId, DataMainRoms vmConfig) {
+    public static synchronized boolean replaceToVMList(int position, String vmId, DataMainRoms vmConfig) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson)) return false;
 
@@ -234,11 +299,16 @@ public class VMManager {
 
         if (vmList == null) return false;
 
-        if (position == -1) {
+        String targetVmId = !vmId.isEmpty() ? vmId
+                : (vmConfig.vmID == null ? "" : vmConfig.vmID);
+        boolean positionMatches = position >= 0 && position < vmList.size()
+                && vmList.get(position) != null
+                && (targetVmId.isEmpty() || targetVmId.equals(vmList.get(position).vmID));
+        if (!positionMatches) {
+            finalPosition = -1;
             for (int i = 0; i < vmList.size(); i++) {
                 DataMainRoms item = vmList.get(i);
-                if (item == null) continue;
-                if ((!vmId.isEmpty() && vmId.equals(item.vmID)) || (item.vmID != null && item.vmID.equals(vmConfig.vmID))) {
+                if (item != null && targetVmId.equals(item.vmID)) {
                     finalPosition = i;
                     break;
                 }
@@ -255,7 +325,7 @@ public class VMManager {
                 writeToVMConfig(vmConfig.vmID, gson.toJson(vmConfig));
     }
 
-    public static boolean replaceToVMList(int postion, String vmId, HashMap<String, Object> vmConfigMap) {
+    public static synchronized boolean replaceToVMList(int postion, String vmId, HashMap<String, Object> vmConfigMap) {
         String vmListJson = FileUtils.readAFile(AppConfig.romsdatajson);
         if (!JSONUtils.isValidFromString(vmListJson)) return false;
 
@@ -265,10 +335,16 @@ public class VMManager {
 
         if (vmList == null) return false;
 
-        if (postion == -1) {
+        String targetVmId = !vmId.isEmpty() ? vmId
+                : (vmConfigMap.get("vmID") == null ? "" : vmConfigMap.get("vmID").toString());
+        boolean positionMatches = postion >= 0 && postion < vmList.size()
+                && (targetVmId.isEmpty()
+                || targetVmId.equals(String.valueOf(vmList.get(postion).get("vmID"))));
+        if (!positionMatches) {
+            finalPosition = -1;
             for (int _repeat = 0; _repeat < vmList.size(); _repeat++) {
-                if (vmList.get(_repeat).containsKey("vmID")
-                        && ((!vmId.isEmpty() && Objects.requireNonNull(vmList.get(_repeat).get("vmID")).toString().equals(vmId)) || Objects.requireNonNull(vmList.get(_repeat).get("vmID")).toString().equals(Objects.requireNonNull(vmConfigMap.get("vmID")).toString()))) {
+                if (vmList.get(_repeat) != null
+                        && targetVmId.equals(String.valueOf(vmList.get(_repeat).get("vmID")))) {
                     finalPosition = _repeat;
                     break;
                 }
@@ -379,6 +455,10 @@ public class VMManager {
     }
 
     public static void deleteVMDialog(String _vmName, int _position, Activity _activity) {
+        // Identity is captured now and re-resolved on confirm: if the list changes
+        // while this dialog is open, the remembered position may hold another VM.
+        DataMainRoms target = getVMConfig(_position);
+        final String targetVmId = target == null ? "" : target.vmID;
         DialogUtils.threeDialog(_activity, _activity.getString(R.string.remove) + " " + _vmName, _activity.getString(R.string.remove_vm_content), _activity.getString(R.string.remove_and_do_not_keep_files), _activity.getString(R.string.remove_but_keep_files), _activity.getString(R.string.cancel), true, R.drawable.delete_24px, true,
                 () -> {
                     ProgressDialog progressDialog = new ProgressDialog(_activity);
@@ -387,7 +467,7 @@ public class VMManager {
 
                     new Thread(() -> {
                         isKeptSomeFiles = false;
-                        boolean result = deleteVm(_activity, _position, false);
+                        boolean result = deleteVmById(_activity, targetVmId, false);
                         _activity.runOnUiThread(() -> new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             progressDialog.reset();
                             MainActivity.refeshVMListNow();
@@ -405,7 +485,7 @@ public class VMManager {
                     progressDialog.show();
 
                     new Thread(() -> {
-                        boolean result = deleteVm(_activity, _position, true);
+                        boolean result = deleteVmById(_activity, targetVmId, true);
                         _activity.runOnUiThread(() -> new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             progressDialog.reset();
                             MainActivity.refeshVMListNow();
@@ -418,7 +498,7 @@ public class VMManager {
                 null);
     }
 
-    public static boolean deleteVm(Context context, int position, boolean isKeepFiles) {
+    public static synchronized boolean deleteVm(Context context, int position, boolean isKeepFiles) {
         if (context == null || !JSONUtils.isValidVmList()) return false;
         isKeptSomeFiles = false;
 
@@ -441,17 +521,12 @@ public class VMManager {
         if (vmId == null || vmId.isEmpty()) return false;
 
         // Audit 15: only the VM being deleted is shut down, and only when it is actually
-        // running. QmpSender/QmpClient address the socket through the global
-        // Config.vmID, so it is pointed at the target for the shutdown and always
-        // restored in finally. Deletion waits for the process to really exit; on
-        // timeout nothing is deleted and the list entry stays.
-        String oldVmId = Config.vmID;
-        boolean configChanged = false;
+        // running. The target id is passed explicitly instead of mutating the global
+        // Config.vmID. Deletion waits for the process to really exit; on timeout
+        // nothing is deleted and the list entry stays.
         try {
             if (isVMRunning(context, vmId)) {
-                Config.vmID = vmId;
-                configChanged = true;
-                QmpSender.shutdown();
+                QmpSender.shutdown(vmId);
 
                 long deadline = System.currentTimeMillis() + 15_000;
                 while (isVMRunning(context, vmId)) {
@@ -489,17 +564,38 @@ public class VMManager {
 
             if (!isCompleted) return false;
             return FileUtils.writeToFile(AppConfig.maindirpath, "roms-data.json", vmList);
-        } finally {
-            if (configChanged) Config.vmID = oldVmId;
+        } catch (Exception e) {
+            Log.e(TAG, "deleteVm: ", e);
+            return false;
         }
     }
 
-    public static boolean deleteVmInList(Context context, int position) {
+    public static synchronized boolean deleteVmById(Context context, String vmId, boolean isKeepFiles) {
+        int position = indexOfVmId(vmId);
+        if (position < 0) {
+            Log.e(TAG, "deleteVmById: VM no longer in list: " + vmId);
+            return false;
+        }
+        return deleteVm(context, position, isKeepFiles);
+    }
+
+    public static synchronized boolean deleteVmInList(Context context, int position) {
         if (context == null || !JSONUtils.isValidVmList()) return false;
         try {
             String vmList = FileUtils.readFromFile(context, new File(AppConfig.maindirpath + "roms-data.json"));
             JsonArray arr = JsonParser.parseString(vmList).getAsJsonArray();
             if (position < 0 || position > arr.size() - 1) return false;
+            // This path exists for broken (null / id-less) entries only. If a valid VM
+            // has moved into this position since the tap, deleting it would be wrong.
+            if (arr.get(position).isJsonObject()) {
+                JsonObject obj = arr.get(position).getAsJsonObject();
+                if (obj.has("vmID") && !obj.get("vmID").isJsonNull()
+                        && !obj.get("vmID").getAsString().isEmpty()) {
+                    Log.e(TAG, "deleteVmInList: position " + position
+                            + " now holds a valid VM, refusing");
+                    return false;
+                }
+            }
             arr.remove(position);
 
             // Audit 49: save the list with the entry removed, not the original text,
@@ -512,7 +608,7 @@ public class VMManager {
         }
     }
 
-    public static int restoreAll() {
+    public static synchronized int restoreAll() {
         if (!JSONUtils.isValidVmList()) return 0;
         JsonArray arr = JsonParser.parseString(FileUtils.readAFile(AppConfig.romsdatajson)).getAsJsonArray();
         File[] vmFolders = new File(AppConfig.vmFolder).listFiles();
@@ -524,6 +620,19 @@ public class VMManager {
                 if (JSONUtils.isValidFromString(vmConfig)) {
                     // Only list the VM again when its folder really came back under the
                     // original name (one leading underscore stripped, nothing more).
+                    String restoredId = f.getName().substring(1);
+                    boolean alreadyListed = false;
+                    for (int i = 0; i < arr.size(); i++) {
+                        if (arr.get(i).isJsonObject()) {
+                            JsonObject obj = arr.get(i).getAsJsonObject();
+                            if (obj.has("vmID") && !obj.get("vmID").isJsonNull()
+                                    && restoredId.equals(obj.get("vmID").getAsString())) {
+                                alreadyListed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (alreadyListed) continue;
                     if (!unHideVM(f.getAbsolutePath())) continue;
                     arr.add(JsonParser.parseString(vmConfig));
                     restoredVms.add(f.getName().substring(1));
@@ -596,22 +705,22 @@ public class VMManager {
     }
 
     public static String idGenerator() {
-        String _result = startRamdomVMID();
-
-        if (isFileExists(AppConfig.maindirpath + "/roms/" + _result)) {
-            _result = startRamdomVMID();
+        // Keep generating until the id is unused both as a folder and in the list;
+        // two retries could still hand back a colliding id.
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String _result = startRamdomVMID();
+            if (!isFileExists(AppConfig.maindirpath + "/roms/" + _result)
+                    && !isFileExists(AppConfig.maindirpath + "/roms/_" + _result)
+                    && indexOfVmId(_result) < 0) {
+                return _result;
+            }
         }
-
-        if (isFileExists(AppConfig.maindirpath + "/roms/" + _result)) {
-            _result = startRamdomVMID();
-        }
-
-        return _result;
+        return startRamdomVMID() + System.nanoTime();
     }
 
     @NonNull
     public static String startRamdomVMID() {
-        Random random = new Random();
+        Random random = new java.security.SecureRandom();
         StringBuilder result = new StringBuilder();
 
         for (int i = 0; i < 10; i++) {
@@ -1059,12 +1168,16 @@ public class VMManager {
 
     public static String startMigrate(String vmID) {
         if (vmID == null || vmID.isEmpty()) return "";
-        return sendQMPCommand("migrate \\\"exec:cat > " + VmFileManager.getSnapshotBin(vmID) + "\\\"");
+        return sendQMPCommand("migrate \\\"exec:cat > " + VmFileManager.getSnapshotBin(vmID) + "\\\"", vmID);
     }
 
     public static Boolean[] getMigrateStatus() {
+        return getMigrateStatus(Config.vmID);
+    }
+
+    public static Boolean[] getMigrateStatus(String vmId) {
         Boolean[] result = new Boolean[2];
-        String response = QmpClient.sendCommand("{\"execute\": \"query-migrate\"}");
+        String response = QmpClient.sendCommand("{\"execute\": \"query-migrate\"}", vmId);
 
         result[0] = response != null && response.contains("\"status\": \"completed\"");
         result[1] = response != null && response.contains("\"status\": \"failed\"");
@@ -1083,7 +1196,7 @@ public class VMManager {
      */
     public static String loadMigrate(String vmID) {
         if (vmID == null || vmID.isEmpty()) return "";
-        return sendQMPCommand("migrate_incoming \\\"exec:cat " + VmFileManager.getSnapshotBin(vmID) + "\\\"");
+        return sendQMPCommand("migrate_incoming \\\"exec:cat " + VmFileManager.getSnapshotBin(vmID) + "\\\"", vmID);
     }
 
     public static boolean isNeedLoadMigrate() {
@@ -1147,13 +1260,13 @@ public class VMManager {
                     progressDialog.setFixTextColor(true);
                     progressDialog.show();
                     new Thread(() -> {
-                        VmActions.takeScreenshot(_activity, false);
-                        QmpSender.pause();
+                        VmActions.takeScreenshot(_activity, vmId, false);
+                        QmpSender.pause(vmId);
 
-                        String migrateResult = startMigrate();
+                        String migrateResult = startMigrate(vmId);
 
                         if (migrateResult == null || !migrateResult.contains("terminal does not allow synchronous migration, continuing detached")) {
-                            QmpSender.resume();
+                            QmpSender.resume(vmId);
                             _activity.runOnUiThread(() -> {
                                 DialogUtils.oopsDialog(_activity, _activity.getString(R.string.vm_state_save_failed_note));
                                 progressDialog.reset();
@@ -1162,7 +1275,7 @@ public class VMManager {
                             return;
                         }
 
-                        Boolean[] result = getMigrateStatus();
+                        Boolean[] result = getMigrateStatus(vmId);
 
                         while (!result[0] && !result[1]) {
                             try {
@@ -1170,17 +1283,17 @@ public class VMManager {
                             } catch (Exception ignored) {
 
                             }
-                            result = getMigrateStatus();
+                            result = getMigrateStatus(vmId);
                         }
 
                         if (result[1]) {
-                            QmpSender.resume();
+                            QmpSender.resume(vmId);
                             _activity.runOnUiThread(() -> DialogUtils.oopsDialog(_activity, _activity.getString(R.string.vm_state_save_failed_note)));
                         } else {
                             FileUtils.copyFile(VmFileManager.getCompiledBatteryAcpi(_activity, vmId), VmFileManager.getPath(vmId));
                             FileUtils.copyFile(VmFileManager.getCompiledWifiCardAcpi(_activity, vmId), VmFileManager.getPath(vmId));
 
-                            QmpSender.quickShutdown();
+                            QmpSender.quickShutdown(vmId);
                         }
 
                         _activity.runOnUiThread(progressDialog::reset);
@@ -1191,7 +1304,11 @@ public class VMManager {
     }
 
     public static void pressPowerButton() {
-        new Thread(() -> QmpClient.sendCommand("{ \"execute\": \"system_powerdown\" }")).start();
+        pressPowerButton(Config.vmID);
+    }
+
+    public static void pressPowerButton(String vmId) {
+        new Thread(() -> QmpClient.sendCommand("{ \"execute\": \"system_powerdown\" }", vmId)).start();
     }
 
     public static void sendLeftMouseKey() {
@@ -1311,12 +1428,16 @@ public class VMManager {
     }
 
     public static String sendQMPCommand(String command) {
+        return sendQMPCommand(command, Config.vmID);
+    }
+
+    public static String sendQMPCommand(String command, String vmId) {
         return QmpClient.sendCommand("{\n" +
                 "    \"execute\": \"human-monitor-command\",\n" +
                 "    \"arguments\": {\n" +
                 "        \"command-line\": \"" + command + "\"\n" +
                 "    }\n" +
-                "}");
+                "}", vmId);
     }
 
     @Contract(pure = true)
