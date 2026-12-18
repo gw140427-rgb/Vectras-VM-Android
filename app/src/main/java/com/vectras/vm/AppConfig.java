@@ -23,7 +23,7 @@ public class AppConfig {
     public static String vectrasWebsiteRaw = "https://raw.githubusercontent.com/xoureldeen/vectras-vm-bucket/main/web/";
     // QEMU bootstrap manifest and archives are hosted on NeoVM's own GitHub release (latest
     // Alpine 3.25 + QEMU 11.1.4 bootstrap), not on the upstream bucket.
-    public static String bootstrapfileslink = "https://github.com/gw140427-rgb/Vectras-VM-Android/releases/download/v1.0.4/setupfiles.json";
+    public static String bootstrapfileslink = "https://github.com/gw140427-rgb/Vectras-VM-Android/releases/download/v1.0.5/setupfiles.json";
     public static String vectrasHelp = vectrasWebsite + "how.html";
     public static String community = vectrasWebsite + "community.html";
     public static String vectrasRaw = vectrasWebsiteRaw + "data/";
