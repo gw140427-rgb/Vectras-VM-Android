@@ -374,6 +374,10 @@ public class VncCanvas extends AppCompatImageView {
 	public void processNormalProtocol(final Context context, ProgressDialog pd, final Runnable setModes)
 			throws Exception {
 		try {
+			// Advertise encodings (incl. DesktopSize) before the first update
+			// request: a guest modeset before the first frame otherwise arrives
+			// unannounced and can trip the rect-too-large guard.
+			setEncodings(true);
 			bitmapData.writeFullUpdateRequest(false);
 
 			handler.post(setModes);

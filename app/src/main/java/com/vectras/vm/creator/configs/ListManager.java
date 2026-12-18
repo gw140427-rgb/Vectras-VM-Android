@@ -123,6 +123,7 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, "Cortex-A78", "cortex-a78");
         UniversalPickerDialog.putToList(list, "Cortex-A710", "cortex-a710");
         UniversalPickerDialog.putToList(list, "Cortex-X1", "cortex-x1");
+        UniversalPickerDialog.putToList(list, "A64FX", "a64fx");
         return list;
     }
 
@@ -136,6 +137,7 @@ public class ListManager {
         UniversalPickerDialog.putToList(list, context.getString(R.string.g3_cpu), "g3");
         UniversalPickerDialog.putToList(list, context.getString(R.string.g2_cpu_workstation), "604e");
         UniversalPickerDialog.putToList(list, context.getString(R.string.g2_cpu_low_power), "603e");
+        UniversalPickerDialog.putToList(list, "7447 (G4 AltiVec)", "7447");
         return list;
     }
 

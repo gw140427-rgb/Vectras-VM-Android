@@ -105,7 +105,10 @@ public class VmPresets {
         }
 
         config.normalizeStrings();
-        // Preserve unrelated user settings; presets only change fields they name.
+        // Start from common values so switching presets cannot leave the previous
+        // preset's tpm/nvirt/mouse/ssh behind. RECOMMENDED intentionally preserves
+        // the user's other choices, so it is exempt.
+        if (!RECOMMENDED.equals(id)) resetCommonFields(config);
 
         int deviceCores = Math.max(1, new CpuHelper().getCpuCores());
         int deviceMemory = Math.max(512, getDeviceMemoryMb(context));
@@ -135,7 +138,7 @@ public class VmPresets {
                 config.cores = positionOfCore(context, config.itemArch, Math.min(4, deviceCores));
                 config.memory = Math.min(2048, recommendMemory(deviceMemory));
                 config.machine = findPosition(context, ListManager.machines(context, config.itemArch), "virt");
-                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-vga");
+                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-gpu-pci");
                 config.networkCard = findPosition(context, ListManager.networkCards(context), "virtio-net-pci");
                 config.soundCard = findPosition(context, ListManager.soundCards(context), "intel-hda");
                 config.isUseDefaultBios = true;
@@ -151,7 +154,7 @@ public class VmPresets {
                 config.cores = positionOfCore(context, config.itemArch, Math.min(4, deviceCores));
                 config.memory = Math.min(4096, recommendMemory(deviceMemory));
                 config.machine = findPosition(context, ListManager.machines(context, config.itemArch), "virt");
-                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-vga");
+                config.graphicCard = findPosition(context, ListManager.graphicCards(context), "virtio-gpu-pci");
                 config.networkCard = findPosition(context, ListManager.networkCards(context), "e1000e");
                 config.soundCard = findPosition(context, ListManager.soundCards(context), "ich9-intel-hda");
                 config.isUseDefaultBios = true;
