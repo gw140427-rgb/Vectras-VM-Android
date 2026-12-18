@@ -42,7 +42,6 @@ public class SplashActivity extends AppCompatActivity {
 
         new Thread(() -> {
             setupFolders();
-            MainSettingsManager.setOrientationSetting(this, 1);
             setupFiles();
             cleanUp();
             checkLastANR();

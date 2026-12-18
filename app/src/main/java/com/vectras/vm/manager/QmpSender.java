@@ -28,7 +28,7 @@ public class QmpSender {
     public static final String DEFAULT_OPTICAL_DISC_1_ID = "ide1-cd0";
     public static final String DEFAULT_OPTICAL_DISC_2_ID = "ide2-cd0";
     public static final String DEFAULT_SECONDARY_OPTICAL_DISC_1_ID = "ide0-cd1";
-    public static final String DEFAULT_SECONDARY_OPTICAL_DISC_2_ID = "ide1-cd0";
+    public static final String DEFAULT_SECONDARY_OPTICAL_DISC_2_ID = "ide1-cd1";
     public static final String DEFAULT_FLOPPY_DISK_0_ID = "floppy0";
     public static final String DEFAULT_FLOPPY_DISK_1_ID = "floppy1";
     public static final String DEFAULT_MEMORY_CARD_ID = "sd0";

@@ -183,6 +183,7 @@ public class VmFileManager {
     }
 
     public static String getPath(String vmId) {
+        if (!isValidVmId(vmId)) throw new IllegalArgumentException("Invalid VM id");
         String path = new File(AppConfig.vmFolder, vmId).getAbsolutePath();
         FileUtils.createDirectory(path);
         return path + "/";
@@ -194,6 +195,7 @@ public class VmFileManager {
     }
 
     public static String quickGetPath(String vmId) {
+        if (!isValidVmId(vmId)) return new File(AppConfig.vmFolder, ".invalid").getAbsolutePath();
         return new File(AppConfig.vmFolder, vmId).getAbsolutePath();
     }
 
@@ -202,6 +204,7 @@ public class VmFileManager {
     }
 
     public static boolean delete(Context context, String vmId) {
+        if (!isValidVmId(vmId)) return false;
         VmFileManager.removeTemp(context, vmId);
         return FileUtils.delete(getPath(vmId));
     }
@@ -267,7 +270,7 @@ public class VmFileManager {
     }
 
     public static boolean removeTemp(Context context, String vmId) {
-        return FileUtils.delete(getTempPath(context, vmId));
+        return FileUtils.delete(getTempPath(context, vmId)) || FileUtils.delete(getInternalTempPath(context, vmId));
     }
 
     public static boolean isConfigFileExists(String vmId) {

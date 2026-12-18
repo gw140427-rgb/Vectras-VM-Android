@@ -211,7 +211,8 @@ public class BoardConfigsDialog extends BottomSheetDialogFragment {
 
     private void save() {
         configs.nvirt = binding.cbvNestedVirtualization.isChecked();
-        configs.memory = parseIntOrZero(binding.tietMemory.getText() == null ? "" : binding.tietMemory.getText().toString());
+        int parsedMemory = parseIntOrZero(binding.tietMemory.getText() == null ? "" : binding.tietMemory.getText().toString());
+        if (parsedMemory >= 128) configs.memory = parsedMemory;
         configs.battery = binding.cbvBattery.isChecked();
     }
 }

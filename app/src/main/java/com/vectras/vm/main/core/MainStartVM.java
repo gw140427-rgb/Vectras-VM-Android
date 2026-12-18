@@ -408,7 +408,7 @@ public class MainStartVM {
                 + "\nrm -rf " + shellQuote(Config.getCacheVMPath(vmID))
                 + "\nrm -f " + shellQuote(StartVM.getVncSecretFilePath(context));
 
-        String commandToRun = VMManager.addAudioDevWav(vmID, env);
+        String commandToRun = env; // StartVM already wires audiodev; adding another duplicates it
         if (xtermLogFilePath != null) {
             String logFilePath = xtermLogFilePath;
             xtermLogFilePath = null;

@@ -147,7 +147,7 @@ public class StartVM {
             int cores = parseIntOrDefault(selectorValue(VMCreatorSelector.getCpuCore(MainSettingsManager.getArch(activity), vmConfigs.cores)), 1);
             int threads = Math.max(1, vmConfigs.threads + 1);
 
-            if (cores * threads > cpuHelper.getCpuThreads()) {
+            if ((long) cores * threads > cpuHelper.getCpuThreads()) {
                 cpuParams += " -smp sockets=1,cores=" + cpuHelper.getCpuCores() + ",threads=1";
             } else {
                 cpuParams += " -smp sockets=1,cores=" + cores + ",threads=" + threads;
@@ -160,11 +160,8 @@ public class StartVM {
         String memoryParams = "";
         if (!ParamManager.hasMemory(extraParams)) {
             memoryParams = "-m ";
-            if (vmConfigs.memory > 0) {
-                memoryParams += vmConfigs.memory;
-            } else {
-                memoryParams += (int) (RamInfo.vectrasMemory(activity) / 100 * 80);
-            }
+            int availMb = (int) Math.max(512, RamInfo.vectrasMemory(activity) * 0.7);
+            memoryParams += vmConfigs.memory > 0 ? Math.min(vmConfigs.memory, availMb) : Math.min(1024, availMb);
         }
 
         String inputDevicesParams = "";

@@ -19,6 +19,7 @@ import com.vectras.qemu.Config;
  *
  */
 class FullBufferBitmapData extends AbstractBitmapData {
+	private Bitmap reusableBitmap;
 
 	int xoffset;
 	int yoffset;
@@ -53,7 +54,11 @@ class FullBufferBitmapData extends AbstractBitmapData {
 
                 //XXX; Vectras: for Hardware accelerated surfaces we have to stop using the above deprecated method and use a bitmap-backed method
                 // this fixes the issue with Nougat Devices displaying black screen for 24bit color mode C24bit
-                Bitmap bitmapTmp = Bitmap.createBitmap(framebufferwidth, framebufferheight, Config.bitmapConfig);
+                if (reusableBitmap == null || reusableBitmap.getWidth() != framebufferwidth || reusableBitmap.getHeight() != framebufferheight) {
+                    if (reusableBitmap != null) reusableBitmap.recycle();
+                    reusableBitmap = Bitmap.createBitmap(framebufferwidth, framebufferheight, Config.bitmapConfig);
+                }
+                Bitmap bitmapTmp = reusableBitmap;
                 bitmapTmp.setPixels(pixels, 0, data.framebufferwidth, 0, 0, framebufferwidth, framebufferheight);
 
 				if (vncCanvas.getScaleType() == ImageView.ScaleType.FIT_XY) {
@@ -85,7 +90,11 @@ class FullBufferBitmapData extends AbstractBitmapData {
 
                     //XXX; for Hardware accelerated surfaces we have to stop using the above deprecated method and use a bitmap-backed method
                     // this fixes the issue with Nougat Devices displaying black screen for 24bit color mode C24bit
-                    Bitmap bitmapTmp = Bitmap.createBitmap(framebufferwidth, framebufferheight, Config.bitmapConfig);
+                    if (reusableBitmap == null || reusableBitmap.getWidth() != framebufferwidth || reusableBitmap.getHeight() != framebufferheight) {
+                    if (reusableBitmap != null) reusableBitmap.recycle();
+                    reusableBitmap = Bitmap.createBitmap(framebufferwidth, framebufferheight, Config.bitmapConfig);
+                }
+                Bitmap bitmapTmp = reusableBitmap;
                     bitmapTmp.setPixels(pixels, offset(xo, yo), data.framebufferwidth, 0, 0, drawWidth, drawHeight);
                     canvas.drawBitmap(bitmapTmp, 0, 0, null);
 
@@ -155,8 +164,14 @@ class FullBufferBitmapData extends AbstractBitmapData {
 	 */
 	@Override
 	void copyRect(Rect src, Rect dest, Paint paint) {
-		// TODO copy rect working?
-		throw new RuntimeException( "copyrect Not implemented");
+		int w = Math.min(src.width(), dest.width());
+		int h = Math.min(src.height(), dest.height());
+		if (w <= 0 || h <= 0 || bitmapPixels == null) return;
+		int[] tmp = new int[w * h];
+		for (int row = 0; row < h; row++)
+			System.arraycopy(bitmapPixels, offset(src.left, src.top + row), tmp, row * w, w);
+		for (int row = 0; row < h; row++)
+			System.arraycopy(tmp, row * w, bitmapPixels, offset(dest.left, dest.top + row), w);
 	}
 
 	/* (non-Javadoc)

@@ -94,7 +94,7 @@ public class VncCanvas extends AppCompatImageView {
 	AbstractBitmapData bitmapData;
 	public Handler handler = new Handler();
 	// VNC Encoding parameters
-	private boolean useCopyRect = false; // TODO CopyRect is not working
+	private boolean useCopyRect = true; // TODO CopyRect is not working
 	private int preferredEncoding = -1;
 	// Unimplemented VNC encoding parameters
 	private boolean requestCursorUpdates = false;
@@ -498,7 +498,7 @@ public class VncCanvas extends AppCompatImageView {
 				case RfbProto.ServerCutText:
 					String s = rfb.readServerCutText();
 					if (s != null && !s.isEmpty()) {
-                        Log.e(TAG, "processNormalProtocol: " + s);
+                        // clipboard contents are private: do not log
 					}
 					break;
 
@@ -506,7 +506,7 @@ public class VncCanvas extends AppCompatImageView {
 					// UltraVNC extension
 					String msg = rfb.readTextChatMsg();
 					if (msg != null && !msg.isEmpty()) {
-                        Log.e(TAG, "processNormalProtocol: " + msg);
+                        // chat contents are private: do not log
 					}
 					break;
 
@@ -805,6 +805,7 @@ public class VncCanvas extends AppCompatImageView {
 
 	private void reDraw() {
 		if (repaintsEnabled) {
+			handler.removeCallbacks(reDraw);
 			handler.post(reDraw);
 		}
 	}
@@ -1547,7 +1548,7 @@ public class VncCanvas extends AppCompatImageView {
 		// Source Coordinates
 		int leftSrc = rfb.copyRectSrcX;
 		int topSrc = rfb.copyRectSrcY;
-		int rightSrc = topSrc + w;
+		int rightSrc = leftSrc + w;
 		int bottomSrc = topSrc + h;
 
 		// Change

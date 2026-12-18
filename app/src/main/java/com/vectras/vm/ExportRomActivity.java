@@ -68,15 +68,16 @@ public class ExportRomActivity extends AppCompatActivity {
                 filePickerDialog.pick(this, FilePickerDialog.TYPE_FOLDER, (path -> new Thread(() -> {
                     String exportFolder = path + "/";
                     String outputPath;
-                    String outputFileName = current.itemName + ".cvbi";
+                    String safeName = current.itemName.replaceAll("[^A-Za-z0-9._-]", "_");
+                    String outputFileName = safeName + ".cvbi";
 
-                    if (!FileUtils.isFileExists(exportFolder + current.itemName + ".cvbi")) {
+                    if (!FileUtils.isFileExists(exportFolder + safeName + ".cvbi")) {
                         outputPath = exportFolder + outputFileName;
                     } else {
                         int prefix = 0;
                         while (true) {
-                            if (!FileUtils.isFileExists(exportFolder + current.itemName + " (" + prefix + ").cvbi")) {
-                                outputFileName = current.itemName + " (" + prefix + ").cvbi";
+                            if (!FileUtils.isFileExists(exportFolder + safeName + " (" + prefix + ").cvbi")) {
+                                outputFileName = safeName + " (" + prefix + ").cvbi";
                                 outputPath = exportFolder + outputFileName;
                                 break;
                             } else {
@@ -88,7 +89,7 @@ public class ExportRomActivity extends AppCompatActivity {
                     runOnUiThread(() -> startCreate(Uri.fromFile(new File(outputPath))));
                 }).start()));
             } else {
-                folderPicker.launch(current.itemName + ".cvbi");
+                folderPicker.launch(current.itemName.replaceAll("[^A-Za-z0-9._-]", "_") + ".cvbi");
             }
         });
 

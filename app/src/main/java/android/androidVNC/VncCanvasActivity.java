@@ -816,7 +816,6 @@ public abstract class VncCanvasActivity extends AppCompatActivity {
             // connection.setAddress(host.substring(0, host.indexOf(':')));
             // }
         }
-        connection.setPassword(null);
         setContentView();
 
         vncCanvas = (VncCanvas) findViewById(R.id.vnc_canvas);

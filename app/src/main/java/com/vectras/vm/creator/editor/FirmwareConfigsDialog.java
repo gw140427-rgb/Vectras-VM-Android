@@ -229,7 +229,7 @@ public class FirmwareConfigsDialog extends BottomSheetDialogFragment {
 
         binding.cbvUselocaltime.setChecked(configs.isUseLocalTime);
 
-        binding.cbvTpm.setChecked(TpmManager.isAvailable(requireContext()) && configs.tpm);
+        binding.cbvTpm.setChecked(configs.tpm);
 
         if (isArm64() && getFirmwareMode() != MODE_CUSTOM) {
             // Firmware is fixed for the ARM machine; the picker only offers UEFI and custom args.
@@ -254,9 +254,7 @@ public class FirmwareConfigsDialog extends BottomSheetDialogFragment {
 
         if (TpmManager.isAvailable(requireContext())) {
             configs.tpm = binding.cbvTpm.isChecked();
-        } else {
-            configs.tpm = false;
-        }
+        } // else preserve saved TPM choice until swtpm is available again
 
         configs.isUseLocalTime = binding.cbvUselocaltime.isChecked();
 
